@@ -1,3 +1,7 @@
 __pycache__/
 *.pyc
 .venv/
+
+# Análises de projetos ficam locais: descrevem sistemas de terceiros
+# com achados de segurança e caminhos internos. O produto publicável é o agente.
+docs/
