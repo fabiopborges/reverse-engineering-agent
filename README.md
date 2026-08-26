@@ -94,3 +94,19 @@ transcritos na documentação.
 ## Estrutura
 
 Veja [CLAUDE.md](CLAUDE.md) para a arquitetura, o contrato de saída e as regras do agente.
+
+## Contribuindo
+
+Contribuições são bem-vindas. Leia [CONTRIBUTING.md](CONTRIBUTING.md) antes de abrir o primeiro
+Pull Request: ele traz o fluxo de trabalho, um exemplo completo de contribuição e o Acordo de
+Licença de Contribuição (CLA), cujo aceite é verificado automaticamente a cada PR.
+
+Dois pontos que economizam retrabalho:
+
+- **`./check.sh` é o portão.** Nenhum PR é incorporado com ele falhando.
+- **`docs/` não é versionado.** As análises descrevem sistemas de terceiros e ficam na máquina de
+  quem analisou; o produto publicável é o agente.
+
+## Licença
+
+[MIT](LICENSE.md) — Copyright (c) 2026 Fabio Borges.
