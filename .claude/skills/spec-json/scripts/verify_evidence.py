@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verifica a evidência dos specs contra o código-fonte realmente analisado.
+"""Verifica a evidência de specs de fluxo E de achados de segurança contra o código analisado.
 
 A promessa do agente é "evidência acima de plausibilidade: cada afirmação carrega
 arquivo:linha". Este script é o que torna essa promessa verificável em vez de
@@ -98,14 +98,23 @@ def varrer_segredos(raizes: list[pathlib.Path]) -> list[str]:
 # --------------------------------------------------------------- coleta de evidência
 
 def iter_sources(node, caminho="", dentro_de_mensagem=False):
-    """Produz (source, jsonpath, é_de_mensagem) por toda a árvore do spec."""
+    """Produz (source, jsonpath, é_de_mensagem) por toda a árvore.
+
+    Cobre os dois contratos do repositório: os specs de fluxo, onde a evidência
+    vive em `source`, e os achados de segurança, onde ela vive também em listas
+    `evidence`. Um achado de segurança sem âncora verificável é tão inútil
+    quanto um passo de fluxo sem ela.
+    """
     if isinstance(node, dict):
         eh_msg = dentro_de_mensagem or ("from" in node and "to" in node and "label" in node)
         src = node.get("source")
         if isinstance(src, dict):
             yield src, caminho or "(raiz)", eh_msg
+        for i, ev in enumerate(node.get("evidence") or []):
+            if isinstance(ev, dict) and ev.get("file"):
+                yield ev, f"{caminho}.evidence[{i}]" if caminho else f"evidence[{i}]", True
         for k, v in node.items():
-            if k == "source":
+            if k in ("source", "evidence"):
                 continue
             yield from iter_sources(v, f"{caminho}.{k}" if caminho else k, eh_msg)
     elif isinstance(node, list):
@@ -257,7 +266,12 @@ def main() -> int:
     raizes = [pathlib.Path(p) for p in (args.paths or ["docs"])]
     specs: list[pathlib.Path] = []
     for r in raizes:
-        specs.extend(sorted(r.rglob("*.spec.json")) if r.is_dir() else [r])
+        if r.is_dir():
+            specs.extend(sorted(r.rglob("*.spec.json")))
+            specs.extend(sorted(r.rglob("findings.json")))
+            specs.extend(sorted(r.rglob("*.findings.json")))
+        else:
+            specs.append(r)
     if not specs:
         print(f"nenhum spec em {' '.join(map(str, raizes))}", file=sys.stderr)
         return 1

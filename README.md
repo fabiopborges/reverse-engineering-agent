@@ -30,7 +30,9 @@ Ou abra o Claude Code neste diretório e aponte o alvo com `/re-analyze /caminho
 /re-analyze . --projeto legacy-billing    # força o slug do projeto
 /re-flow "cadastro de usuário"            # uma jornada só
 /re-binary build/libs/app.jar             # artefato compilado
-/re-validate                              # valida todos os projetos e sincroniza índices
+/re-security ~/projetos/checkout           # postura de segurança → OWASP + ASVS
+/re-binary app.bin && /re-security app.bin # binário: descompila, depois avalia
+/re-validate                               # valida todos os projetos e sincroniza índices
 ```
 
 ## O que é gerado
@@ -77,6 +79,10 @@ Reanalisar o mesmo projeto atualiza sua pasta. Os índices são **gerados** a pa
 - **Honestidade sobre cobertura.** Priorização, lacunas e limitações são seções obrigatórias.
 - **Um catálogo, não uma pilha.** Cada projeto tem seu diretório; o campo `project` no spec e a
   checagem slug × pasta impedem que análises se misturem.
+- **Segurança apoiada na engenharia reversa, não paralela a ela.** O `spec.json` de um fluxo já é
+  o caminho do dado; a avaliação parte dele. Achados herdam a mesma âncora de evidência e são
+  verificados contra o código — achado que não se verifica não entra no relatório, e código ASVS
+  inexistente falha a geração.
 
 ## Linguagens e formatos cobertos
 

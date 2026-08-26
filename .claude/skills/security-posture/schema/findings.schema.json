@@ -1,0 +1,616 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local/re-agent/findings.schema.v1.0.json",
+  "title": "Security Posture Findings",
+  "description": "Achados de postura de segurança de um alvo, com evidência verificável e mapeamento para ASVS/OWASP.",
+  "type": "object",
+  "required": [
+    "findingsVersion",
+    "project",
+    "target",
+    "findings",
+    "recommendations",
+    "provenance"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "findingsVersion": {
+      "const": "1.0"
+    },
+    "project": {
+      "type": "object",
+      "required": [
+        "name",
+        "slug"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+        },
+        "root": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "description": "O que foi avaliado e por que ele importa. Alimenta a Criticidade do Alvo no relatório.",
+      "required": [
+        "kind",
+        "description",
+        "assets"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "source",
+            "binary",
+            "container",
+            "package",
+            "mixed"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 20
+        },
+        "exposure": {
+          "enum": [
+            "internet",
+            "intranet",
+            "local",
+            "offline",
+            "unknown"
+          ]
+        },
+        "assets": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Ativos críticos alcançáveis a partir do alvo — é o que define criticidade.",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "sensitivity"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "sensitivity": {
+                "enum": [
+                  "critical",
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "credentials",
+                  "personal-data",
+                  "financial",
+                  "business-data",
+                  "infrastructure",
+                  "source-code",
+                  "other"
+                ]
+              },
+              "rationale": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "entrypoints": {
+          "type": "array",
+          "description": "Superfície de ataque: por onde dado não confiável entra.",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "reference",
+              "exposure"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]*$"
+              },
+              "reference": {
+                "type": "string"
+              },
+              "exposure": {
+                "enum": [
+                  "internet",
+                  "intranet",
+                  "local",
+                  "offline",
+                  "unknown"
+                ]
+              },
+              "authenticated": {
+                "enum": [
+                  "yes",
+                  "no",
+                  "partial",
+                  "unknown"
+                ]
+              },
+              "source": {
+                "$ref": "#/$defs/evidence"
+              }
+            }
+          }
+        }
+      }
+    },
+    "controls": {
+      "type": "array",
+      "description": "Controles de segurança encontrados no caminho entre entrada e ativo. Um controle ausente ou quebrado vira aresta vermelha no mapa de ataque.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "authentication",
+              "authorization",
+              "input-validation",
+              "output-encoding",
+              "rate-limiting",
+              "encryption-transit",
+              "encryption-rest",
+              "logging",
+              "secrets-management",
+              "dependency-management",
+              "other"
+            ]
+          },
+          "status": {
+            "enum": [
+              "effective",
+              "weak",
+              "broken",
+              "absent",
+              "unknown"
+            ]
+          },
+          "protects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "ids de assets"
+          },
+          "guards": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "ids de entrypoints"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/$defs/evidence"
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    },
+    "supplyChain": {
+      "type": "object",
+      "description": "Resultado do cruzamento de manifestos com a base de vulnerabilidades. Gerado por supply_chain.py.",
+      "additionalProperties": false,
+      "properties": {
+        "manifests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dependencies": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "database": {
+          "type": "string",
+          "description": "Origem e data da base usada — sempre declarada, porque base de CVE envelhece."
+        },
+        "advisories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "package",
+              "version",
+              "id",
+              "severity"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "package": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "ecosystem": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "severity": {
+                "enum": [
+                  "critical",
+                  "high",
+                  "medium",
+                  "low",
+                  "unknown"
+                ]
+              },
+              "summary": {
+                "type": "string"
+              },
+              "fixedIn": {
+                "type": "string"
+              },
+              "manifest": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "required": [
+        "analyzedAt",
+        "method",
+        "catalogVersion"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "analyzedAt": {
+          "type": "string"
+        },
+        "method": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "enum": [
+              "source-review",
+              "flow-spec",
+              "decompilation",
+              "disassembly",
+              "strings",
+              "manifest-scan",
+              "config-review",
+              "documentation"
+            ]
+          }
+        },
+        "catalogVersion": {
+          "type": "string",
+          "description": "Versão do catálogo ASVS/OWASP usado."
+        },
+        "commit": {
+          "type": "string"
+        },
+        "filesExamined": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notAssessed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "O que ficou fora do escopo. Cobertura parcial é sempre declarada."
+        }
+      }
+    },
+    "recommendations": {
+      "type": "array",
+      "minItems": 3,
+      "description": "Mínimo de três, de naturezas diferentes: correção na causa raiz, mitigação de perímetro e detecção. Cada uma declara o trade-off — recomendação sem custo declarado é conselho, não engenharia.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "action",
+          "effectiveness",
+          "effort",
+          "tradeoff"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^REC-[0-9]{3}$"
+          },
+          "kind": {
+            "enum": [
+              "remediation",
+              "perimeter",
+              "detection",
+              "process"
+            ],
+            "description": "remediation = elimina a causa; perimeter = bloqueia a exploração; detection = reduz o tempo de descoberta; process = muda como o time trabalha."
+          },
+          "action": {
+            "type": "string",
+            "minLength": 20
+          },
+          "effectiveness": {
+            "enum": [
+              "alta",
+              "media",
+              "baixa"
+            ]
+          },
+          "effort": {
+            "enum": [
+              "alto",
+              "medio",
+              "baixo"
+            ]
+          },
+          "effortEstimate": {
+            "type": "string",
+            "description": "Ex.: '5 dias de desenvolvimento + regressão'."
+          },
+          "tradeoff": {
+            "type": "string",
+            "minLength": 40,
+            "description": "O que se perde ao adotar. Custo operacional, risco de regressão, falso positivo, atraso de entrega."
+          },
+          "addresses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "ids dos achados que esta recomendação trata"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "evidence": {
+      "type": "object",
+      "description": "Mesma disciplina de âncora dos specs de fluxo: sem excerpt a citação não é verificável.",
+      "required": [
+        "file",
+        "line",
+        "excerpt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "excerpt": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "symbol": {
+          "type": "string"
+        },
+        "derivedFrom": {
+          "enum": [
+            "source",
+            "decompiled",
+            "disassembled",
+            "strings",
+            "symbols",
+            "manifest",
+            "config",
+            "inferred"
+          ]
+        }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "category",
+        "asvs",
+        "severity",
+        "exploitability",
+        "technicalImpact",
+        "businessImpact",
+        "attackerCan",
+        "evidence"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Z]+-[0-9]{3}$",
+          "description": "Ex.: INJ-001, AUTH-002."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 10
+        },
+        "category": {
+          "description": "Categoria OWASP Top 10 do catálogo (ex.: A05:2025).",
+          "type": "string",
+          "pattern": "^A[0-9]{2}:20[0-9]{2}$"
+        },
+        "asvs": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Requisitos ASVS violados. Códigos conferidos contra data/asvs-catalog.json.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cwe": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^CWE-[0-9]+$"
+          }
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ]
+        },
+        "exploitability": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "description": "1 = exige acesso privilegiado e condições raras; 5 = anônimo, remoto, com ferramenta pronta."
+        },
+        "technicalImpact": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "description": "1 = informação marginal; 5 = execução de código ou comprometimento total do ativo."
+        },
+        "businessImpact": {
+          "enum": [
+            "alto",
+            "medio",
+            "baixo"
+          ]
+        },
+        "confidence": {
+          "enum": [
+            "confirmed",
+            "probable",
+            "possible"
+          ]
+        },
+        "attackerCan": {
+          "type": "string",
+          "minLength": 30,
+          "description": "Tradução de risco: o que um atacante faz na prática. 'Extrair todos os hashes de senha', não 'uso de MD5'."
+        },
+        "affectedEntrypoints": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "affectedAssets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "brokenControl": {
+          "type": "string",
+          "description": "id do controle quebrado ou ausente"
+        },
+        "dataFlow": {
+          "type": "array",
+          "description": "Caminho do dado não confiável da fonte até o sink perigoso.",
+          "items": {
+            "type": "object",
+            "required": [
+              "step",
+              "kind"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "step": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "source",
+                  "propagation",
+                  "sanitizer",
+                  "sink"
+                ]
+              },
+              "source": {
+                "$ref": "#/$defs/evidence"
+              }
+            }
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "relatedFlow": {
+          "type": "string",
+          "description": "id de um spec de fluxo em docs/<slug>/sequence/specs/"
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

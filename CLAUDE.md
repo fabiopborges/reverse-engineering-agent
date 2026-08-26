@@ -13,16 +13,22 @@ Copie `.claude/` para dentro do repositório a ser analisado (ou aponte o Claude
 | `/re-analyze` | análise completa: reconhecimento → pontos de entrada → fluxos → specs + docs |
 | `/re-flow <fluxo>` | mapeia uma jornada específica |
 | `/re-binary <artefato>` | triagem estática de binário |
+| `/re-security` | avalia postura de segurança → `security-posture-report.md` (OWASP + ASVS) |
 | `/re-validate` | valida specs, regenera diagramas, confere a documentação |
 
 ## Arquitetura
 
 ```
 .claude/agents/     reverse-engineer (orquestrador) + entrypoint-scout, flow-tracer,
-                    binary-analyst, flow-doc-writer (contexto isolado, saída estruturada)
-.claude/skills/     flow-mapping · spec-json · binary-triage · flow-docs
-.claude/commands/   /re-analyze /re-flow /re-binary /re-validate
+                    binary-analyst, flow-doc-writer, security-analyst
+.claude/skills/     flow-mapping · spec-json · binary-triage · flow-docs · security-posture
+.claude/commands/   /re-analyze /re-flow /re-binary /re-security /re-validate
 ```
+
+A engenharia reversa não foi substituída pela avaliação de segurança: ela é a **fonte de dados**
+dela. Um spec de fluxo já é o caminho do dado (entrada → mensagens → banco/fila/terceiro), com
+evidência verificada — o `security-analyst` parte dele em vez de recomeçar, e amarra cada achado
+ao fluxo por `relatedFlow`.
 
 Skills carregam sob demanda (progressive disclosure): o `SKILL.md` é curto, o detalhe fica em
 `references/` e o trabalho determinístico em `scripts/`.
@@ -42,6 +48,9 @@ docs/
       <id>.md                            documentação legível de cada fluxo
       binarios.md                        inventário de compilados (quando houver)
       specs/<id>.spec.json               fluxo estruturado e validável
+    security/
+      findings.json                      achados com evidência e mapeamento ASVS/OWASP
+      security-posture-report.md         relatório gerado (5 seções obrigatórias)
 ```
 
 O slug é kebab-case do nome do repositório/diretório analisado. Todo spec carrega o campo
@@ -59,6 +68,11 @@ python3 $S/verify_evidence.py [--fix-lines] [--strict]     # âncoras contra o c
 python3 $S/check_docs.py [--fix]                           # diagrama × spec, seções, links
 python3 $S/spec_to_diagram.py [--format plantuml] <spec>
 python3 $S/index_projects.py [--check]                     # regenera catálogo e índices
+
+SEC=.claude/skills/security-posture/scripts
+python3 $SEC/supply_chain.py <alvo> [--online]             # manifestos → vulnerabilidades
+python3 $SEC/asvs_rules.py --owasp A05:2025                # consultar o requisito certo
+python3 $SEC/security_report.py <findings> -o <relatório>  # gera as 5 seções
 python3 .claude/skills/binary-triage/scripts/triage.py <artefato>   # Windows/Linux/macOS
 bash    .claude/skills/binary-triage/scripts/triage.sh <artefato>   # Unix, usa file/readelf/nm
 powershell -File .claude\skills\binary-triage\scripts\triage.ps1 <artefato>   # Windows sem Python
@@ -88,3 +102,5 @@ mesma saída nos três sistemas operacionais, sem `file`, `readelf` ou `strings`
 4. Autorização verificada para artefatos de terceiros de procedência incerta.
 5. Nenhum segredo (chave, token, senha, dado pessoal) é transcrito na documentação.
 6. Cobertura parcial é sempre declarada em números.
+7. Avaliação de segurança **identifica, evidencia e recomenda** — nunca produz prova de conceito
+   armada nem instrução de exploração.

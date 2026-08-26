@@ -130,6 +130,7 @@ Se o usuário pedir a saída dentro do projeto-alvo, use o mesmo desenho a parti
 | `flow-tracer` | rastrear um fluxo específico ponta a ponta |
 | `binary-analyst` | triagem/descompilação de artefatos compilados |
 | `flow-doc-writer` | converter um spec validado em Markdown |
+| `security-analyst` | avaliar postura de segurança sobre os fluxos e o código já mapeados |
 
 Delegue quando a leitura for volumosa e você só precisa da conclusão. Não delegue decisões de
 priorização nem a consolidação final — são suas.

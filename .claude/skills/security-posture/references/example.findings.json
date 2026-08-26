@@ -1,0 +1,248 @@
+{
+  "findingsVersion": "1.0",
+  "project": {
+    "name": "acme-authd (binário distribuído)",
+    "slug": "acme-authd",
+    "root": "/home/analista/alvos/acme-authd",
+    "commit": "sem controle de versão — artefato binário",
+    "languages": ["C (ELF x86-64, stripped)", "decompilado com Ghidra"]
+  },
+  "target": {
+    "kind": "binary",
+    "description": "Daemon de autenticação distribuído como binário, que expõe login corporativo em TLS e mantém a base de credenciais local. Ele guarda o hash de senha de toda a força de trabalho e a chave que assina os tokens de sessão de todos os sistemas internos. Os dois maiores riscos são o armazenamento de senha em MD5 sem sal, que transforma um vazamento do arquivo de base em comprometimento imediato de todas as contas, e a ausência de qualquer limite de tentativas no endpoint de login exposto à internet.",
+    "exposure": "internet",
+    "assets": [
+      { "id": "base_credenciais", "name": "Base de credenciais (users.db)", "sensitivity": "critical", "kind": "credentials",
+        "rationale": "Contém o hash de senha de toda a força de trabalho." },
+      { "id": "chave_assinatura", "name": "Chave de assinatura de token", "sensitivity": "critical", "kind": "credentials",
+        "rationale": "Assina os tokens aceitos por todos os sistemas internos; comprometê-la é personificar qualquer usuário." },
+      { "id": "dados_pessoais", "name": "Cadastro de colaboradores", "sensitivity": "high", "kind": "personal-data",
+        "rationale": "Nome, matrícula e e-mail corporativo." }
+    ],
+    "entrypoints": [
+      { "id": "tcp_8443", "reference": "TCP/8443 — POST /v1/login", "exposure": "internet", "authenticated": "no",
+        "source": { "file": "decompiled/net_listen.c", "line": 118, "excerpt": "bind(sock, (struct sockaddr *)&addr, 0x10);", "symbol": "srv_listen", "derivedFrom": "decompiled" } },
+      { "id": "unix_admin", "reference": "Socket unix /var/run/authd.sock — comandos administrativos", "exposure": "local", "authenticated": "partial",
+        "source": { "file": "decompiled/admin_cmd.c", "line": 42, "excerpt": "unlink(\"/var/run/authd.sock\");", "symbol": "admin_bind", "derivedFrom": "decompiled" } },
+      { "id": "env_config", "reference": "Variáveis de ambiente AUTHD_*", "exposure": "local", "authenticated": "no",
+        "source": { "file": "decompiled/config.c", "line": 27, "excerpt": "key = getenv(\"AUTHD_SIGNING_KEY\");", "symbol": "cfg_load", "derivedFrom": "decompiled" } }
+    ]
+  },
+  "controls": [
+    { "id": "tls_transporte", "name": "TLS no transporte", "kind": "encryption-transit", "status": "weak",
+      "guards": ["tcp_8443"], "protects": ["dados_pessoais"],
+      "notes": "Aceita TLS 1.0 e cifras com RC4 por compatibilidade com cliente legado.",
+      "source": { "file": "decompiled/tls_init.c", "line": 64, "excerpt": "SSL_CTX_set_options(ctx, SSL_OP_NO_SSLv3);", "symbol": "tls_setup", "derivedFrom": "decompiled" } },
+    { "id": "rate_limit", "name": "Limite de tentativas de login", "kind": "rate-limiting", "status": "absent",
+      "guards": ["tcp_8443"], "protects": ["base_credenciais"],
+      "notes": "Nenhuma contagem por origem, por conta ou global no caminho de autenticação.",
+      "source": { "file": "decompiled/auth_login.c", "line": 91, "excerpt": "res = verify_password(user, pass);", "symbol": "handle_login", "derivedFrom": "decompiled" } },
+    { "id": "hash_senha", "name": "Derivação de chave para senha", "kind": "encryption-rest", "status": "broken",
+      "protects": ["base_credenciais"],
+      "notes": "MD5 de passagem única, sem sal e sem fator de custo.",
+      "source": { "file": "decompiled/auth_login.c", "line": 57, "excerpt": "MD5((unsigned char *)pass, strlen(pass), digest);", "symbol": "verify_password", "derivedFrom": "decompiled" } },
+    { "id": "authz_admin", "name": "Autorização dos comandos administrativos", "kind": "authorization", "status": "weak",
+      "guards": ["unix_admin"], "protects": ["chave_assinatura"],
+      "notes": "Confia na permissão do socket no sistema de arquivos; qualquer processo do grupo consegue emitir comandos.",
+      "source": { "file": "decompiled/admin_cmd.c", "line": 58, "excerpt": "chmod(\"/var/run/authd.sock\", 0666);", "symbol": "admin_bind", "derivedFrom": "decompiled" } },
+    { "id": "trilha_auditoria", "name": "Trilha de eventos de autenticação", "kind": "logging", "status": "absent",
+      "protects": ["base_credenciais"],
+      "notes": "Falha de login não gera registro; não há como detectar força bruta em andamento.",
+      "source": { "file": "decompiled/auth_login.c", "line": 104, "excerpt": "return AUTH_FAIL;", "symbol": "handle_login", "derivedFrom": "decompiled" } }
+  ],
+  "findings": [
+    {
+      "id": "CRY-001",
+      "title": "Senhas armazenadas em MD5 de passagem única, sem sal",
+      "category": "A04:2025",
+      "asvs": ["V6.2.2"],
+      "cwe": ["CWE-916", "CWE-759"],
+      "severity": "critical",
+      "exploitability": 4,
+      "technicalImpact": 5,
+      "businessImpact": "alto",
+      "confidence": "confirmed",
+      "attackerCan": "De posse de uma cópia do users.db — obtida por backup mal protegido, acesso ao host ou pelo próprio socket administrativo — recuperar em minutos a senha em texto claro de praticamente toda a força de trabalho usando tabelas prontas, e reutilizá-las nos demais sistemas corporativos onde as pessoas repetem senha.",
+      "affectedAssets": ["base_credenciais"],
+      "brokenControl": "hash_senha",
+      "evidence": [
+        { "file": "decompiled/auth_login.c", "line": 57, "excerpt": "MD5((unsigned char *)pass, strlen(pass), digest);", "symbol": "verify_password", "derivedFrom": "decompiled" },
+        { "file": "decompiled/auth_login.c", "line": 58, "excerpt": "return memcmp(digest, stored, 16) == 0;", "symbol": "verify_password", "derivedFrom": "decompiled" }
+      ],
+      "notes": "Nenhuma chamada a crypt, bcrypt, argon2 ou PBKDF2 aparece na tabela de símbolos importados."
+    },
+    {
+      "id": "AUTH-001",
+      "title": "Endpoint de login exposto à internet sem qualquer limite de tentativas",
+      "category": "A07:2025",
+      "asvs": ["V6.3.1"],
+      "cwe": ["CWE-307"],
+      "severity": "critical",
+      "exploitability": 5,
+      "technicalImpact": 4,
+      "businessImpact": "alto",
+      "confidence": "confirmed",
+      "attackerCan": "Executar força bruta ou preenchimento de credenciais vazadas contra a porta 8443 a partir da internet, sem bloqueio, sem atraso e sem deixar rastro, até obter acesso válido a contas corporativas.",
+      "affectedEntrypoints": ["tcp_8443"],
+      "affectedAssets": ["base_credenciais"],
+      "brokenControl": "rate_limit",
+      "dataFlow": [
+        { "step": "Requisição anônima chega em TCP/8443", "kind": "source",
+          "source": { "file": "decompiled/net_listen.c", "line": 118, "excerpt": "bind(sock, (struct sockaddr *)&addr, 0x10);", "derivedFrom": "decompiled" } },
+        { "step": "Usuário e senha são extraídos do corpo sem contagem por origem", "kind": "propagation",
+          "source": { "file": "decompiled/auth_login.c", "line": 88, "excerpt": "parse_body(buf, &user, &pass);", "derivedFrom": "decompiled" } },
+        { "step": "Verificação de senha executada diretamente", "kind": "sink",
+          "source": { "file": "decompiled/auth_login.c", "line": 91, "excerpt": "res = verify_password(user, pass);", "derivedFrom": "decompiled" } }
+      ],
+      "evidence": [
+        { "file": "decompiled/auth_login.c", "line": 91, "excerpt": "res = verify_password(user, pass);", "symbol": "handle_login", "derivedFrom": "decompiled" }
+      ]
+    },
+    {
+      "id": "ACC-001",
+      "title": "Socket administrativo com permissão 0666 concede comandos privilegiados a qualquer processo local",
+      "category": "A01:2025",
+      "asvs": ["V8.1.1"],
+      "cwe": ["CWE-732"],
+      "severity": "high",
+      "exploitability": 3,
+      "technicalImpact": 5,
+      "businessImpact": "alto",
+      "confidence": "confirmed",
+      "attackerCan": "Com qualquer execução de código no host — inclusive de um serviço não privilegiado comprometido — emitir comandos administrativos ao daemon, incluindo a exportação da chave de assinatura de token, e a partir dela forjar sessão de qualquer usuário em qualquer sistema interno.",
+      "affectedEntrypoints": ["unix_admin"],
+      "affectedAssets": ["chave_assinatura"],
+      "brokenControl": "authz_admin",
+      "evidence": [
+        { "file": "decompiled/admin_cmd.c", "line": 58, "excerpt": "chmod(\"/var/run/authd.sock\", 0666);", "symbol": "admin_bind", "derivedFrom": "decompiled" },
+        { "file": "decompiled/admin_cmd.c", "line": 73, "excerpt": "if (cmd == CMD_EXPORT_KEY) { write(fd, signing_key, 32); }", "symbol": "admin_dispatch", "derivedFrom": "decompiled" }
+      ]
+    },
+    {
+      "id": "CRY-002",
+      "title": "TLS aceita protocolo e cifras depreciados",
+      "category": "A04:2025",
+      "asvs": ["V11.1.1", "V12.1.1"],
+      "cwe": ["CWE-327"],
+      "severity": "medium",
+      "exploitability": 2,
+      "technicalImpact": 3,
+      "businessImpact": "medio",
+      "confidence": "probable",
+      "attackerCan": "Em posição de rede privilegiada, forçar a negociação para TLS 1.0 com RC4 e, com tráfego suficiente, recuperar material de sessão. Exige posicionamento que a maior parte dos atacantes não tem, o que reduz a urgência sem eliminar o risco.",
+      "affectedEntrypoints": ["tcp_8443"],
+      "affectedAssets": ["dados_pessoais"],
+      "brokenControl": "tls_transporte",
+      "evidence": [
+        { "file": "decompiled/tls_init.c", "line": 64, "excerpt": "SSL_CTX_set_options(ctx, SSL_OP_NO_SSLv3);", "symbol": "tls_setup", "derivedFrom": "decompiled" },
+        { "file": "decompiled/tls_init.c", "line": 71, "excerpt": "SSL_CTX_set_cipher_list(ctx, \"ALL:!aNULL\");", "symbol": "tls_setup", "derivedFrom": "decompiled" }
+      ],
+      "notes": "Apenas SSLv3 é desabilitado; TLS 1.0 e 1.1 permanecem aceitos, e a lista de cifras é permissiva."
+    },
+    {
+      "id": "LOG-001",
+      "title": "Falha de autenticação não gera registro algum",
+      "category": "A09:2025",
+      "asvs": ["V16.1.1"],
+      "cwe": ["CWE-778"],
+      "severity": "medium",
+      "exploitability": 1,
+      "technicalImpact": 2,
+      "businessImpact": "medio",
+      "confidence": "confirmed",
+      "attackerCan": "Não é explorável por si só, mas garante que a força de bruta descrita em AUTH-001 aconteça sem deixar rastro: não há evento para alertar, nem dado para investigar depois do incidente.",
+      "affectedAssets": ["base_credenciais"],
+      "brokenControl": "trilha_auditoria",
+      "evidence": [
+        { "file": "decompiled/auth_login.c", "line": 104, "excerpt": "return AUTH_FAIL;", "symbol": "handle_login", "derivedFrom": "decompiled" }
+      ],
+      "notes": "Nenhuma chamada a syslog, openlog ou escrita em arquivo aparece no caminho de falha."
+    },
+    {
+      "id": "SUP-001",
+      "title": "OpenSSL vinculado estaticamente em versão com vulnerabilidade conhecida",
+      "category": "A03:2025",
+      "asvs": ["V15.2.1"],
+      "cwe": ["CWE-1104"],
+      "severity": "high",
+      "exploitability": 3,
+      "technicalImpact": 4,
+      "businessImpact": "alto",
+      "confidence": "probable",
+      "attackerCan": "Explorar falha conhecida da biblioteca criptográfica embutida sem que atualizar o sistema operacional resolva — por estar vinculada estaticamente, a correção depende de recompilar e redistribuir o binário.",
+      "affectedEntrypoints": ["tcp_8443"],
+      "affectedAssets": ["chave_assinatura"],
+      "evidence": [
+        { "file": "strings/acme-authd.strings", "line": 2841, "excerpt": "OpenSSL 1.1.1f  31 Mar 2020", "derivedFrom": "strings" }
+      ],
+      "notes": "Versão identificada por string embutida, não por manifesto: a confiança é 'provável', não 'confirmada'. Confirmar com o fornecedor do binário."
+    }
+  ],
+  "supplyChain": {
+    "manifests": ["strings/acme-authd.strings"],
+    "dependencies": 1,
+    "database": "semente local de 2026-08-26 (identificação por string embutida, não por manifesto)",
+    "advisories": [
+      { "package": "openssl", "version": "1.1.1f", "ecosystem": "C/estático", "id": "CVE-2021-3711", "severity": "critical",
+        "summary": "Estouro de buffer na decodificação SM2 permite execução de código.", "fixedIn": "1.1.1l", "manifest": "strings/acme-authd.strings" }
+    ]
+  },
+  "recommendations": [
+    {
+      "id": "REC-001",
+      "kind": "remediation",
+      "action": "Substituir MD5 por Argon2id na verificação de senha, com migração transparente: no próximo login bem-sucedido, re-derivar o hash e regravar. Simultaneamente, introduzir contagem de tentativas por conta e por origem no caminho de autenticação.",
+      "effectiveness": "alta",
+      "effort": "alto",
+      "effortEstimate": "5 a 8 dias de desenvolvimento, mais regressão do fluxo de login e janela de migração",
+      "tradeoff": "Elimina a causa raiz de CRY-001 e AUTH-001 de forma permanente, mas exige recompilar e redistribuir o binário a todos os hosts, e a migração transparente convive com hashes MD5 até que cada usuário faça login — quem não entrar continua vulnerável. Atrasa a próxima entrega de funcionalidade em pelo menos uma sprint.",
+      "addresses": ["CRY-001", "AUTH-001"]
+    },
+    {
+      "id": "REC-002",
+      "kind": "perimeter",
+      "action": "Colocar o daemon atrás de um proxy reverso que termine TLS com política moderna e aplique limite de tentativas por origem e por conta, bloqueando a porta 8443 no firewall para acesso direto.",
+      "effectiveness": "media",
+      "effort": "baixo",
+      "effortEstimate": "algumas horas de configuração",
+      "tradeoff": "Corta a exploração externa de AUTH-001 e CRY-002 hoje, sem tocar no binário, e é o único caminho viável enquanto REC-001 não fica pronto. Porém não remove nenhuma falha: a base continua em MD5, e quem já estiver dentro da rede contorna o proxy. Acrescenta um ponto de falha e custo operacional contínuo, e o limite por origem gera falso positivo em usuários atrás de NAT corporativo.",
+      "addresses": ["AUTH-001", "CRY-002"]
+    },
+    {
+      "id": "REC-003",
+      "kind": "detection",
+      "action": "Instrumentar o proxy reverso para emitir evento por falha de autenticação com origem, conta e horário, encaminhar ao SIEM e alertar em limiar de tentativas por janela.",
+      "effectiveness": "baixa",
+      "effort": "medio",
+      "effortEstimate": "2 a 3 dias, incluindo integração e calibragem do alerta",
+      "tradeoff": "Não impede ataque nenhum, mas é o que transforma LOG-001 de ponto cego em detecção: hoje uma força bruta em andamento é invisível. Em compensação, o registro passa a conter nome de conta e endereço de origem, o que é dado pessoal e cria obrigação de retenção e proteção — mal gerido, o próprio log vira alvo.",
+      "addresses": ["LOG-001", "AUTH-001"]
+    },
+    {
+      "id": "REC-004",
+      "kind": "process",
+      "action": "Exigir do fornecedor do binário a lista de materiais de software (SBOM) e um compromisso de prazo para recompilação quando surgir vulnerabilidade em dependência estática.",
+      "effectiveness": "media",
+      "effort": "baixo",
+      "effortEstimate": "negociação contratual, sem custo de engenharia",
+      "tradeoff": "Resolve a cegueira estrutural de SUP-001 — hoje a versão do OpenSSL só é conhecida por string embutida, e a confiança do achado é 'provável' por isso. Não corrige nada por si só, e depende de contrapartida do fornecedor, que pode não existir se o contrato já estiver assinado.",
+      "addresses": ["SUP-001"]
+    }
+  ],
+  "provenance": {
+    "analyzedAt": "2026-08-26",
+    "method": ["decompilation", "disassembly", "strings"],
+    "catalogVersion": "0.1.0-seed",
+    "filesExamined": ["acme-authd", "decompiled/auth_login.c", "decompiled/net_listen.c", "decompiled/admin_cmd.c", "decompiled/tls_init.c", "decompiled/config.c", "strings/acme-authd.strings"],
+    "limitations": [
+      "Binário stripped: os nomes de função vêm da reconstrução do Ghidra, não da tabela de símbolos original.",
+      "Análise exclusivamente estática — o daemon não foi executado.",
+      "A versão do OpenSSL foi lida de string embutida e não pôde ser confirmada por manifesto."
+    ],
+    "notAssessed": [
+      "Protocolo do socket administrativo além dos dois comandos identificados.",
+      "Rotinas de replicação da base entre instâncias.",
+      "Configuração de implantação (systemd, permissões de arquivo em produção)."
+    ]
+  }
+}
