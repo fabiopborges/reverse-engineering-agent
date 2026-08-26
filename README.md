@@ -1,0 +1,92 @@
+# reverse-engineering-agent
+
+Agente especialista em engenharia reversa para o **Claude Code**: lê código-fonte de múltiplas
+linguagens (e binários, quando não há fonte), mapeia as jornadas de execução e entrega, para cada
+fluxo, um `spec.json` de diagrama de sequência e uma documentação em Markdown que qualquer pessoa
+consegue ler.
+
+## Instalação
+
+```bash
+# no repositório que você quer analisar (Linux/macOS)
+cp -r /caminho/para/reverse-engineering-agent/.claude .
+pip install jsonschema      # opcional: validação completa de schema
+```
+```powershell
+# Windows
+Copy-Item -Recurse C:\caminho\reverse-engineering-agent\.claude .
+```
+Requisito único: Python 3.8+. Os scripts de validação, diagrama e triagem de binários usam
+apenas a biblioteca padrão e rodam igual em Windows, Linux e macOS (há também `triage.ps1`
+em PowerShell nativo para máquinas Windows sem Python).
+
+Ou abra o Claude Code neste diretório e aponte o alvo com `/re-analyze /caminho/do/projeto`.
+
+## Uso
+
+```
+/re-analyze ~/projetos/checkout           # análise completa → docs/checkout/sequence/
+/re-analyze ~/projetos/x --fluxos 12      # orçamento explícito
+/re-analyze . --projeto legacy-billing    # força o slug do projeto
+/re-flow "cadastro de usuário"            # uma jornada só
+/re-binary build/libs/app.jar             # artefato compilado
+/re-validate                              # valida todos os projetos e sincroniza índices
+```
+
+## O que é gerado
+
+Um catálogo por projeto, dentro deste repositório — o projeto-alvo não é modificado:
+
+```
+docs/
+  README.md                         catálogo de projetos (gerado): linguagens, nº de fluxos, data
+  checkout-service/
+    sequence/
+      README.md                     índice dos fluxos (gerado)
+      ANALISE.md                    escopo, método, cobertura, limitações
+      criacao-usuario.md            o que acontece, quem participa, passo a passo, diagrama,
+                                    erros, tabela arquivo:linha, regras de negócio, lacunas
+      binarios.md                   inventário de compilados (quando houver)
+      specs/
+        criacao-usuario.spec.json   fluxo estruturado, validável e renderizável
+  legacy-billing/
+    sequence/…
+```
+
+Reanalisar o mesmo projeto atualiza sua pasta. Os índices são **gerados** a partir dos specs
+(`index_projects.py`), preservando o texto escrito à mão fora dos marcadores.
+
+## Por que este desenho
+
+- **Rastreabilidade obrigatória.** Cada mensagem do spec carrega `source` (`file`, `line`,
+  `symbol`) e `confidence`; `provenance` registra método, data e limitações. É o antídoto contra
+  documentação plausível e falsa.
+- **Ferramentas determinísticas.** Validação e renderização de diagrama são scripts, não prosa —
+  o agente não "acha" que o Mermaid está certo, ele gera e valida.
+- **Multiplataforma de verdade.** A triagem de binários (`triage.py`) parseia ELF, PE/.NET,
+  Mach-O, JAR/APK, `.class`, `.pyc` e wasm com a stdlib do Python, sem depender de `file`,
+  `readelf`, `objdump` ou `strings` — a saída é idêntica em Windows, Linux e macOS.
+- **Subagentes com contexto isolado.** Varredura e rastreamento acontecem em agentes separados
+  que devolvem conclusões estruturadas, não despejos de arquivo.
+- **Skills com carregamento progressivo.** Catálogos longos (padrões por framework, toolchain de
+  descompilação) só entram no contexto quando a fase exige.
+- **Honestidade sobre cobertura.** Priorização, lacunas e limitações são seções obrigatórias.
+- **Um catálogo, não uma pilha.** Cada projeto tem seu diretório; o campo `project` no spec e a
+  checagem slug × pasta impedem que análises se misturem.
+
+## Linguagens e formatos cobertos
+
+Java/Kotlin/Scala · Python · JavaScript/TypeScript (Node, React, Angular, Vue, Next) · C#/.NET ·
+Go · Ruby · PHP · C/C++ · Rust · Swift/Objective-C · SQL (procedures, triggers) · shell/infra.
+Binários: `.jar`/`.class`/`.apk`, `.dll`/`.exe`/.NET, ELF/PE/Mach-O, `.so`/`.dylib`, `.pyc`,
+`.wasm`, Electron `.asar`, firmware.
+
+## Uso responsável
+
+Análise **estática por padrão** — nenhum binário do alvo é executado sem autorização explícita.
+Analise apenas artefatos que você tenha direito de analisar. Segredos encontrados nunca são
+transcritos na documentação.
+
+## Estrutura
+
+Veja [CLAUDE.md](CLAUDE.md) para a arquitetura, o contrato de saída e as regras do agente.

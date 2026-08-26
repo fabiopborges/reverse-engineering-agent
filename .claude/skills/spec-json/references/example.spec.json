@@ -1,0 +1,231 @@
+{
+  "specVersion": "1.0",
+  "id": "criacao-usuario",
+  "project": {
+    "name": "Acme Identity API",
+    "slug": "acme-identity-api",
+    "root": "/home/fabio/projetos/acme-identity",
+    "repository": "git@github.com:acme/identity.git",
+    "commit": "a1b2c3d",
+    "languages": [
+      "TypeScript",
+      "Node.js",
+      "Express",
+      "PostgreSQL"
+    ]
+  },
+  "title": "Criação de Usuário",
+  "description": "Cadastro de um novo usuário via API REST, com verificação de e-mail duplicado e envio assíncrono de e-mail de boas-vindas.",
+  "domain": "identidade",
+  "criticality": "high",
+  "trigger": "Usuário submete o formulário de cadastro no navegador.",
+  "preconditions": [
+    "Serviço de e-mail configurado",
+    "Tabela users migrada"
+  ],
+  "postconditions": [
+    "Usuário persistido com senha em hash",
+    "Evento user.created publicado"
+  ],
+  "entrypoint": {
+    "kind": "http",
+    "reference": "POST /api/users",
+    "source": {
+      "file": "src/api/routes/users.ts",
+      "line": 42,
+      "symbol": "createUserHandler",
+      "derivedFrom": "source"
+    }
+  },
+  "actors": [
+    {
+      "id": "cliente",
+      "name": "Cliente (Navegador)",
+      "type": "user"
+    },
+    {
+      "id": "api",
+      "name": "API Backend",
+      "type": "service",
+      "source": {
+        "file": "src/api/routes/users.ts",
+        "derivedFrom": "source"
+      }
+    },
+    {
+      "id": "db",
+      "name": "PostgreSQL",
+      "type": "database",
+      "source": {
+        "file": "src/db/userRepository.ts",
+        "line": 18,
+        "derivedFrom": "source"
+      }
+    },
+    {
+      "id": "fila",
+      "name": "Fila de e-mails (SQS)",
+      "type": "queue",
+      "source": {
+        "file": "src/events/publisher.ts",
+        "line": 27,
+        "derivedFrom": "source"
+      }
+    }
+  ],
+  "messages": [
+    {
+      "from": "cliente",
+      "to": "api",
+      "label": "POST /api/users",
+      "type": "synchronous",
+      "payload": "{ nome, email, senha }",
+      "confidence": "high",
+      "source": {
+        "file": "src/api/routes/users.ts",
+        "line": 42,
+        "derivedFrom": "source"
+      }
+    },
+    {
+      "from": "api",
+      "to": "api",
+      "label": "valida schema do payload",
+      "type": "self",
+      "confidence": "high",
+      "source": {
+        "file": "src/api/validators/user.ts",
+        "line": 11,
+        "symbol": "userCreateSchema",
+        "derivedFrom": "source"
+      }
+    },
+    {
+      "from": "api",
+      "to": "db",
+      "label": "SELECT id FROM users WHERE email = $1",
+      "type": "synchronous",
+      "confidence": "high",
+      "source": {
+        "file": "src/db/userRepository.ts",
+        "line": 30,
+        "symbol": "findByEmail",
+        "derivedFrom": "source"
+      }
+    },
+    {
+      "fragment": {
+        "type": "alt",
+        "label": "e-mail já existe?",
+        "branches": [
+          {
+            "condition": "e-mail já cadastrado",
+            "messages": [
+              {
+                "from": "api",
+                "to": "cliente",
+                "label": "409 Conflict",
+                "type": "return",
+                "notes": "Fluxo encerra aqui; nada é persistido.",
+                "source": {
+                  "file": "src/api/routes/users.ts",
+                  "line": 55,
+                  "derivedFrom": "source"
+                }
+              }
+            ]
+          },
+          {
+            "condition": "else",
+            "messages": [
+              {
+                "from": "api",
+                "to": "db",
+                "label": "INSERT INTO users (...)",
+                "type": "synchronous",
+                "payload": "senha já em hash bcrypt",
+                "source": {
+                  "file": "src/db/userRepository.ts",
+                  "line": 44,
+                  "symbol": "insert",
+                  "derivedFrom": "source"
+                }
+              },
+              {
+                "from": "db",
+                "to": "api",
+                "label": "id do usuário criado",
+                "type": "return",
+                "source": {
+                  "file": "src/db/userRepository.ts",
+                  "line": 48,
+                  "derivedFrom": "source"
+                }
+              },
+              {
+                "from": "api",
+                "to": "fila",
+                "label": "publish user.created",
+                "type": "asynchronous",
+                "notes": "Falha na publicação é logada mas não aborta a requisição.",
+                "confidence": "medium",
+                "source": {
+                  "file": "src/events/publisher.ts",
+                  "line": 27,
+                  "derivedFrom": "source"
+                }
+              },
+              {
+                "from": "api",
+                "to": "cliente",
+                "label": "201 Created",
+                "type": "return",
+                "payload": "{ id, nome, email }",
+                "source": {
+                  "file": "src/api/routes/users.ts",
+                  "line": 63,
+                  "derivedFrom": "source"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "errorPaths": [
+    {
+      "condition": "banco indisponível",
+      "outcome": "500 Internal Server Error; erro logado com requestId",
+      "source": {
+        "file": "src/api/middleware/errorHandler.ts",
+        "line": 20,
+        "derivedFrom": "source"
+      }
+    }
+  ],
+  "relatedFlows": [
+    "autenticacao-login"
+  ],
+  "openQuestions": [
+    "Não foi possível confirmar se o consumidor de user.created faz retry — código do worker está em outro repositório."
+  ],
+  "notes": "Fluxo não exige autenticação.",
+  "provenance": {
+    "analyzedAt": "2026-08-25",
+    "method": [
+      "ast",
+      "grep-heuristic",
+      "config-manifest"
+    ],
+    "confidence": "high",
+    "filesExamined": [
+      "src/api/routes/users.ts",
+      "src/db/userRepository.ts",
+      "src/events/publisher.ts"
+    ],
+    "limitations": [
+      "Worker consumidor da fila fora do repositório analisado."
+    ]
+  }
+}

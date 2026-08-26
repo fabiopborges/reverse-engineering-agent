@@ -1,0 +1,446 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local/re-agent/spec.schema.json",
+  "title": "Sequence Flow Spec",
+  "description": "Descrição estruturada de uma jornada/fluxo de execução, renderizável em Mermaid/PlantUML e rastreável até o código-fonte.",
+  "type": "object",
+  "required": [
+    "specVersion",
+    "id",
+    "project",
+    "title",
+    "description",
+    "entrypoint",
+    "actors",
+    "messages",
+    "provenance"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "specVersion": {
+      "const": "1.0"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "Slug kebab-case, único no repositório. Ex.: 'criacao-usuario'."
+    },
+    "project": {
+      "type": "object",
+      "description": "Projeto analisado ao qual este fluxo pertence. É a chave de organização: os artefatos vivem em docs/<slug>/sequence/.",
+      "required": [
+        "name",
+        "slug"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Nome legível. Ex.: 'Checkout Service'."
+        },
+        "slug": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "description": "Pasta em docs/. Ex.: 'checkout-service'."
+        },
+        "root": {
+          "type": "string",
+          "description": "Caminho analisado no momento da análise. Ex.: '/home/user/projetos/checkout'."
+        },
+        "repository": {
+          "type": "string",
+          "description": "URL do repositório, quando houver."
+        },
+        "commit": {
+          "type": "string",
+          "description": "Commit analisado (hash curto ou completo)."
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Linguagens/frameworks predominantes."
+        }
+      }
+    },
+    "title": {
+      "type": "string",
+      "minLength": 3
+    },
+    "description": {
+      "type": "string",
+      "minLength": 10,
+      "description": "Uma a três frases em linguagem simples."
+    },
+    "domain": {
+      "type": "string",
+      "description": "Área funcional. Ex.: 'autenticação', 'pagamentos'."
+    },
+    "criticality": {
+      "enum": [
+        "critical",
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "trigger": {
+      "type": "string",
+      "description": "O que dispara o fluxo. Ex.: 'usuário submete o formulário de cadastro'."
+    },
+    "preconditions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "postconditions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "entrypoint": {
+      "type": "object",
+      "required": [
+        "kind",
+        "reference",
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "http",
+            "graphql",
+            "grpc",
+            "cli",
+            "ui-event",
+            "scheduled-job",
+            "queue-consumer",
+            "event-handler",
+            "lifecycle-hook",
+            "library-api",
+            "binary-export",
+            "unknown"
+          ]
+        },
+        "reference": {
+          "type": "string",
+          "description": "Identificador do ponto de entrada. Ex.: 'POST /api/users', 'UserCli.run', 'orders.created'."
+        },
+        "source": {
+          "$ref": "#/$defs/sourceRef"
+        }
+      }
+    },
+    "actors": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "type"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "user",
+              "external",
+              "frontend",
+              "service",
+              "module",
+              "database",
+              "cache",
+              "queue",
+              "filesystem",
+              "scheduler",
+              "thirdparty",
+              "binary",
+              "unknown"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/$defs/sourceRef"
+          }
+        }
+      }
+    },
+    "messages": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Sequência ordenada de passos. Cada passo é uma mensagem ou um fragmento (alt/loop/par/...).",
+      "items": {
+        "$ref": "#/$defs/step"
+      }
+    },
+    "errorPaths": {
+      "type": "array",
+      "description": "Fluxos de erro relevantes que não cabem como fragmento inline.",
+      "items": {
+        "type": "object",
+        "required": [
+          "condition",
+          "outcome"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "condition": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/$defs/sourceRef"
+          }
+        }
+      }
+    },
+    "relatedFlows": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "IDs de outros specs."
+    },
+    "openQuestions": {
+      "type": "array",
+      "description": "O que NÃO foi possível determinar. Preferir listar aqui a inventar.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "notes": {
+      "type": "string"
+    },
+    "provenance": {
+      "type": "object",
+      "required": [
+        "analyzedAt",
+        "method",
+        "confidence"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "analyzedAt": {
+          "type": "string",
+          "description": "Data ISO-8601 (YYYY-MM-DD)."
+        },
+        "method": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "enum": [
+              "ast",
+              "grep-heuristic",
+              "config-manifest",
+              "decompilation",
+              "disassembly",
+              "strings",
+              "symbols",
+              "runtime-observation",
+              "documentation"
+            ]
+          }
+        },
+        "confidence": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "commit": {
+          "type": "string"
+        },
+        "filesExamined": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sourceRef": {
+      "type": "object",
+      "required": [
+        "file"
+      ],
+      "additionalProperties": false,
+      "description": "Evidência: onde no repositório isto foi observado.",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "symbol": {
+          "type": "string"
+        },
+        "excerpt": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "derivedFrom": {
+          "enum": [
+            "source",
+            "decompiled",
+            "disassembled",
+            "manifest",
+            "inferred"
+          ]
+        }
+      }
+    },
+    "message": {
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "label",
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string",
+          "description": "actor.id"
+        },
+        "to": {
+          "type": "string",
+          "description": "actor.id"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "enum": [
+            "synchronous",
+            "asynchronous",
+            "return",
+            "self",
+            "create",
+            "destroy"
+          ]
+        },
+        "payload": {
+          "type": "string",
+          "description": "Argumentos/dados relevantes, resumidos."
+        },
+        "notes": {
+          "type": "string"
+        },
+        "confidence": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/sourceRef"
+        }
+      }
+    },
+    "fragment": {
+      "type": "object",
+      "description": "Bloco estruturado. Aparece dentro de 'messages' e pode aninhar outras mensagens.",
+      "required": [
+        "type",
+        "branches"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "alt",
+            "opt",
+            "loop",
+            "par",
+            "break",
+            "critical",
+            "try"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "branches": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "condition",
+              "messages"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "condition": {
+                "type": "string",
+                "description": "Ex.: 'e-mail já cadastrado', 'para cada item do carrinho', 'else'."
+              },
+              "messages": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/step"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "step": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/message"
+        },
+        {
+          "$ref": "#/$defs/fragmentStep"
+        }
+      ]
+    },
+    "fragmentStep": {
+      "type": "object",
+      "required": [
+        "fragment"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "fragment": {
+          "$ref": "#/$defs/fragment"
+        }
+      }
+    }
+  }
+}
