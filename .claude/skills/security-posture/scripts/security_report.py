@@ -54,8 +54,14 @@ class ReportGenerator:
 
     # ------------------------------------------------------------------ cálculo
 
-    def score(self) -> tuple[int, list[str]]:
-        """0 a 100. Devolve a nota e a memória de cálculo."""
+    def score(self) -> tuple[int, list[str], float]:
+        """0 a 100. Devolve a nota, a memória de cálculo e o desconto acumulado.
+
+        O desconto é devolvido junto de propósito: com muitos achados a nota satura
+        em 0, e duas avaliações saturadas ficam indistinguíveis. Corrigir cinco
+        falhas precisa mover ALGUM número, senão o score não mede progresso — e um
+        score que não mede progresso não serve para acompanhar remediação.
+        """
         desconto = 0.0
         memoria = []
         for f in sorted(self.findings, key=lambda x: ORDEM_SEVERIDADE.get(x.get("severity", "info"), 9)):
@@ -68,7 +74,7 @@ class ReportGenerator:
             desconto += parcela
             memoria.append(f"{f['id']} {f.get('severity')} ({base}) × explorabilidade {expl} ({fator:.1f}) = −{parcela:.1f}")
         nota = max(0, round(100 - desconto))
-        return nota, memoria
+        return nota, memoria, desconto
 
     def criticidade_alvo(self) -> tuple[str, str]:
         sens = {a.get("sensitivity") for a in self.target.get("assets", [])}
@@ -95,7 +101,8 @@ class ReportGenerator:
     # ------------------------------------------------------------------ seções
 
     def secao_dashboard(self) -> str:
-        nota, memoria = self.score()
+        nota, memoria, desconto = self.score()
+        saturou = desconto > 100
         crit, justificativa = self.criticidade_alvo()
         sev = {}
         for f in self.findings:
@@ -106,7 +113,8 @@ class ReportGenerator:
 
         out = ["## 1. Painel Executivo", ""]
         out += [f"| | |", "|---|---|",
-                f"| **Score de Segurança** | **{nota}/100** ({faixa}) |",
+                f"| **Score de Segurança** | **{nota}/100** ({faixa})"
+                + (f" · desconto acumulado **{desconto:.0f}** — a nota saturou no piso" if saturou else "") + " |",
                 f"| **Criticidade do Alvo** | **{crit}** — {justificativa} |",
                 f"| **Achados** | {len(self.findings)} — {linha_sev or 'nenhum'} |"]
         if self.supply:
@@ -123,8 +131,12 @@ class ReportGenerator:
                 "(crítica 25, alta 12, média 5, baixa 2) ajustado pela explorabilidade "
                 "(fator 0,8 a 1,2). Sem curva, sem ponderação oculta.", ""]
         out += [f"- {m}" for m in memoria] or ["- nenhum desconto aplicado"]
-        out += ["", f"**{nota} = 100 − {100 - nota}**", "",
-                "O score mede o que **foi avaliado**. Cobertura parcial está declarada na seção 6.",
+        out += ["", f"**{nota} = 100 − {desconto:.0f}**", ""]
+        if saturou:
+            out += [f"O desconto ({desconto:.0f}) ultrapassa 100, então a nota saturou em 0. Duas avaliações "
+                    "saturadas são indistinguíveis pela nota — acompanhe o **desconto acumulado**, que continua "
+                    "caindo a cada falha corrigida.", ""]
+        out += ["O score mede o que **foi avaliado**. Cobertura parcial está declarada na seção 6.",
                 "", "</details>", ""]
         if not self.cat.ids_conferidos:
             out += ["> **Atenção:** os códigos ASVS deste relatório vêm de um catálogo semente "
