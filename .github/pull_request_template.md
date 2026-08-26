@@ -8,7 +8,8 @@
 - [ ] ⚡ Melhoria de performance ou refatoração
 - [ ] 📚 Atualização de documentação
 - [ ] 🧪 Adição de testes
-- [ ] 📐 Mudança no schema de spec <!-- exige bump de specVersion + entrada no CHANGELOG do schema -->
+- [ ] 📐 Mudança em schema (fluxo ou achados) <!-- exige bump de versão + entrada no CHANGELOG -->
+- [ ] 🛡️ Mudança no catálogo ASVS/OWASP <!-- exige registrar a fonte do código conferido -->
 - [ ] 🤖 Mudança no comportamento de um agente ou skill
 
 ## 🧪 Como isso foi testado?

@@ -9,6 +9,38 @@ Transforma a engenharia reversa já feita em avaliação de segurança **com evi
 referência normativa**. O produto é um `security-posture-report.md` gerado por script a partir de
 um `findings.json` validado — nunca escrito à mão.
 
+## Para que serve
+
+O objetivo não é produzir uma lista de vulnerabilidades. É responder **o que corrigir primeiro,
+com evidência que alguém consegue conferir e um custo declarado para cada caminho**. Uma lista
+ordenada por severidade nominal não decide sprint; um achado sem `arquivo:linha` verificável não
+sobrevive à primeira pergunta do time.
+
+Três coisas que o relatório entrega e que uma varredura genérica não entrega:
+
+| | Como |
+|---|---|
+| **Prioridade, não inventário** | a matriz ordena por explorabilidade × impacto técnico, e costuma discordar da severidade — um "alto" anônimo e remoto passa na frente de um "crítico" que exige acesso privilegiado |
+| **Risco traduzido para o negócio** | `attackerCan` diz o que o atacante consegue fazer neste cliente. "Recuperar a senha de toda a força de trabalho e reutilizá-la nos outros sistemas" — nunca "uso de MD5" |
+| **Custo de cada correção** | toda recomendação declara o trade-off: custo operacional, risco de regressão, falso positivo, dado pessoal que o log novo passa a reter |
+
+E o relatório serve três leitores no mesmo documento: painel executivo para quem decide, mapa da
+superfície de ataque para quem desenha, evidência com trecho exato para quem corrige.
+
+## O que impede o relatório de mentir
+
+Duas verificações **bloqueiam a geração** — não são avisos:
+
+- **Âncora de evidência.** Cada achado grava o texto exato da linha citada, e `verify_evidence.py`
+  confronta com o código do alvo. Distingue citação errada de código que mudou de lugar. Em duas
+  avaliações reais, as âncoras que falharam vieram sempre do documento escrito à mão, nunca das
+  produzidas por quem leu o arquivo — copie o trecho, não digite de memória.
+- **Referência normativa.** Código ASVS inexistente no catálogo, ou incoerente com a categoria
+  OWASP declarada, falha a geração.
+
+Uma terceira, que protege quem lê: **varredura de segredo** sobre a documentação, no mesmo passo —
+exigir `excerpt` aumenta o risco de transcrever credencial do alvo para dentro do relatório.
+
 ## Limite de escopo (não negociável)
 
 Este agente **identifica, evidencia e recomenda correção**. Ele **não** produz prova de conceito

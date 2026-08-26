@@ -30,6 +30,24 @@ dela. Um spec de fluxo já é o caminho do dado (entrada → mensagens → banco
 evidência verificada — o `security-analyst` parte dele em vez de recomeçar, e amarra cada achado
 ao fluxo por `relatedFlow`.
 
+### O que a avaliação de segurança entrega
+
+O objetivo não é listar vulnerabilidades: é **responder o que corrigir primeiro, com evidência que
+alguém consegue conferir**. Daí três decisões de projeto:
+
+1. **Prioridade separada de severidade.** A matriz ordena por explorabilidade × impacto técnico.
+   Um achado "alto" pode ficar acima de um "crítico" quando é anônimo, remoto e sem pré-condição —
+   e isso é informação, não inconsistência.
+2. **Evidência bloqueante, não decorativa.** Achado grava o texto exato da linha citada;
+   `verify_evidence.py` confronta com o código. Achado que não se verifica não entra no relatório.
+3. **Referência normativa conferida.** Código ASVS inexistente, ou incoerente com a categoria
+   OWASP declarada, falha a geração — citar requisito errado manda quem corrige procurar a
+   exigência errada.
+
+Divisão de trabalho: **Python decide o que precisa ser determinístico** (catálogo consultável,
+cruzamento de manifesto, score, ordenação, mapa, renderização); **o agente faz o que exige
+julgamento** (rastrear fonte→sink, traduzir risco para o negócio do cliente, declarar trade-off).
+
 Skills carregam sob demanda (progressive disclosure): o `SKILL.md` é curto, o detalhe fica em
 `references/` e o trabalho determinístico em `scripts/`.
 
@@ -104,3 +122,7 @@ mesma saída nos três sistemas operacionais, sem `file`, `readelf` ou `strings`
 6. Cobertura parcial é sempre declarada em números.
 7. Avaliação de segurança **identifica, evidencia e recomenda** — nunca produz prova de conceito
    armada nem instrução de exploração.
+8. Limite declarado do que a avaliação **não** cobre: não há motor de taint (o rastreamento é
+   leitura dirigida por protocolo, e vale rodar SAST em paralelo); a base de vulnerabilidades
+   embutida é semente, não feed; e consulta externa é opt-in, porque envia nome de dependência do
+   alvo a terceiro.
