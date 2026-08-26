@@ -51,8 +51,12 @@ da pasta. Reanalisar o mesmo projeto **atualiza** a pasta existente.
 ## Ferramentas determinísticas
 
 ```bash
+./check.sh [docs/<projeto>/]        # tudo abaixo, um exit code
+
 S=.claude/skills/spec-json/scripts
-python3 $S/validate_spec.py [--strict] [docs/<projeto>/]   # sem argumento: varre docs/ inteiro
+python3 $S/validate_spec.py [--strict] [docs/<projeto>/]   # schema + regras semânticas
+python3 $S/verify_evidence.py [--fix-lines] [--strict]     # âncoras contra o código analisado
+python3 $S/check_docs.py [--fix]                           # diagrama × spec, seções, links
 python3 $S/spec_to_diagram.py [--format plantuml] <spec>
 python3 $S/index_projects.py [--check]                     # regenera catálogo e índices
 python3 .claude/skills/binary-triage/scripts/triage.py <artefato>   # Windows/Linux/macOS
@@ -60,8 +64,16 @@ bash    .claude/skills/binary-triage/scripts/triage.sh <artefato>   # Unix, usa 
 powershell -File .claude\skills\binary-triage\scripts\triage.ps1 <artefato>   # Windows sem Python
 ```
 
-`validate_spec.py` roda sem dependências; com `jsonschema` instalado usa validação completa de
-schema. Diagramas **sempre** são gerados por script, nunca escritos à mão.
+`validate_spec.py` **exige** `jsonschema` (`pip install -r requirements.txt`): não há validador
+de reserva, porque validar menos e dizer "OK" é pior que falhar. Diagramas **sempre** são gerados
+por script, nunca escritos à mão — `check_docs.py` compara o bloco colado no `.md` com o que o
+gerador produz hoje.
+
+`verify_evidence.py` é o que torna o princípio nº 1 verificável: compara o `excerpt` gravado em
+cada `message.source` com a linha citada no projeto analisado e devolve `OK`, `DESLOCADO`
+(reancorável), `DEFASADO` (o alvo mudou) ou `ERRADO` (a citação nasceu errada). Também varre
+`docs/` atrás de credencial transcrita. Exige o projeto analisado na máquina; sem ele, marca
+`PULADO` com motivo em vez de fingir que verificou.
 `triage.py` parseia ELF/PE/Mach-O/ZIP/.class/.pyc/wasm com a biblioteca padrão do Python —
 mesma saída nos três sistemas operacionais, sem `file`, `readelf` ou `strings` instalados.
 

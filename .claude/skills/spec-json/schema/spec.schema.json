@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://local/re-agent/spec.schema.json",
+  "$id": "https://local/re-agent/spec.schema.v1.1.json",
   "title": "Sequence Flow Spec",
   "description": "Descrição estruturada de uma jornada/fluxo de execução, renderizável em Mermaid/PlantUML e rastreável até o código-fonte.",
   "type": "object",
@@ -18,7 +18,11 @@
   "additionalProperties": false,
   "properties": {
     "specVersion": {
-      "const": "1.0"
+      "enum": [
+        "1.0",
+        "1.1"
+      ],
+      "description": "1.1 exige 'excerpt' em message.source (âncora de conteúdo que torna a citação verificável). 1.0 é aceito para specs anteriores a essa exigência; o validador rebaixa a falta de excerpt a AVISO nesses. Ver schema/CHANGELOG.md."
     },
     "id": {
       "type": "string",
@@ -178,7 +182,8 @@
             "$ref": "#/$defs/sourceRef"
           }
         }
-      }
+      },
+      "maxItems": 9
     },
     "messages": {
       "type": "array",
@@ -304,7 +309,8 @@
         },
         "excerpt": {
           "type": "string",
-          "maxLength": 300
+          "maxLength": 300,
+          "description": "Texto exato da linha citada, aparado. É a âncora que permite verificar a citação e relocalizar a linha quando o código muda. Obrigatório em message.source a partir de 1.1."
         },
         "derivedFrom": {
           "enum": [

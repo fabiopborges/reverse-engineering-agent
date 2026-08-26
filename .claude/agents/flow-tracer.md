@@ -33,7 +33,10 @@ Carregue a skill `flow-mapping` e siga `references/tracing.md`.
 4. Capture ramificações (`alt`/`opt`/`loop`/`par`/`try`) que mudem o resultado observável.
 5. Capture explicitamente o caminho de erro: try/catch, guard clauses, handlers globais, retries,
    timeouts, transações e rollback.
-6. Anote `arquivo:linha` **enquanto lê**. Passo sem evidência não entra sem marcação de confiança.
+6. Anote `arquivo:linha` **e copie o texto exato da linha** (`excerpt`) enquanto lê. É o único
+   momento barato de capturar a âncora: depois, ela teria que ser reconstruída de memória — e foi
+   assim que 12 referências erradas entraram numa análise real. Passo sem evidência não entra sem
+   marcação de confiança.
 7. Pare ao devolver resposta ao chamador, ao sair do repositório, ou após ~5 níveis de profundidade.
 
 ## Saída (retorno da execução)
@@ -47,7 +50,7 @@ Ponto de entrada: <tipo> <referência> — arquivo:linha
 - id | nome | tipo | por que existe | arquivo:linha
 
 ### Passos
-1. from → to | tipo | rótulo | payload | arquivo:linha | confiança
+1. from → to | tipo | rótulo | payload | arquivo:linha | `texto exato da linha` | confiança
 2. [alt: condição]
    2a. ...
    2b. [else] ...

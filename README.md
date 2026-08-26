@@ -10,7 +10,7 @@ consegue ler.
 ```bash
 # no repositório que você quer analisar (Linux/macOS)
 cp -r /caminho/para/reverse-engineering-agent/.claude .
-pip install jsonschema      # opcional: validação completa de schema
+pip install -r requirements.txt      # jsonschema é obrigatório
 ```
 ```powershell
 # Windows
@@ -61,8 +61,12 @@ Reanalisar o mesmo projeto atualiza sua pasta. Os índices são **gerados** a pa
 - **Rastreabilidade obrigatória.** Cada mensagem do spec carrega `source` (`file`, `line`,
   `symbol`) e `confidence`; `provenance` registra método, data e limitações. É o antídoto contra
   documentação plausível e falsa.
-- **Ferramentas determinísticas.** Validação e renderização de diagrama são scripts, não prosa —
-  o agente não "acha" que o Mermaid está certo, ele gera e valida.
+- **Ferramentas determinísticas.** Validação, verificação de evidência e renderização são
+  scripts, não prosa — o agente não "acha" que o Mermaid está certo, ele gera e compara.
+- **Evidência verificável, não apenas declarada.** Cada mensagem grava o texto exato da linha
+  citada; `verify_evidence.py` confronta isso com o código-fonte e distingue citação errada de
+  código que mudou de lugar. Sem essa âncora, "evidência com arquivo:linha" é convenção de
+  redação, não propriedade verificada.
 - **Multiplataforma de verdade.** A triagem de binários (`triage.py`) parseia ELF, PE/.NET,
   Mach-O, JAR/APK, `.class`, `.pyc` e wasm com a stdlib do Python, sem depender de `file`,
   `readelf`, `objdump` ou `strings` — a saída é idêntica em Windows, Linux e macOS.

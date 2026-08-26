@@ -11,7 +11,16 @@ código e renderizável sem intervenção humana.
 ## Regra de ouro: evidência antes de narrativa
 
 Todo passo do fluxo nasce de algo que você **leu** no repositório. Cada mensagem carrega
-`source` (`file`, `line`, `symbol`). Quando não há evidência:
+`source` com `file`, `line` e **`excerpt`** — o texto exato da linha citada, copiado no momento
+em que você a leu. `symbol` é recomendado.
+
+**Por que o `excerpt` é obrigatório:** sem ele, a única coisa verificável é que o arquivo existe
+e tem aquela quantidade de linhas — o que não distingue uma citação correta de uma inventada.
+Com ele, `verify_evidence.py` sabe dizer se a citação está certa, se apenas se moveu, se o código
+mudou, ou se nasceu errada. Copiar o trecho custa nada no momento da leitura e é impossível
+reconstruir depois.
+
+Quando não há evidência:
 
 - **Nunca invente** um passo plausível.
 - Marque `confidence: "medium" | "low"` e explique em `notes`, ou
@@ -65,10 +74,20 @@ grande demais — quebre em dois specs e ligue-os por `relatedFlows`.
 ```bash
 S=.claude/skills/spec-json/scripts
 
+# conferência completa: schema, evidência, documentação e índices — um exit code
+./check.sh [docs/<projeto>/]
+
 # validar: schema + regras semânticas (atores órfãos, refs quebradas, self mal formado,
 # evidência ausente, slug ≠ pasta). Sem argumento, varre docs/ inteiro.
 python3 $S/validate_spec.py
 python3 $S/validate_spec.py --strict docs/<projeto>/          # avisos falham
+
+# verificar a evidência contra o código analisado (exige project.root na máquina)
+python3 $S/verify_evidence.py docs/<projeto>/
+python3 $S/verify_evidence.py --fix-lines docs/<projeto>/     # reancora linhas deslocadas
+
+# conferir a documentação: diagrama × spec, pareamento, seções e links
+python3 $S/check_docs.py --fix docs/<projeto>/
 
 # renderizar diagrama (NUNCA escreva Mermaid à mão)
 python3 $S/spec_to_diagram.py docs/<projeto>/sequence/specs/<id>.spec.json
@@ -85,8 +104,22 @@ nunca edite as tabelas de índice na mão.
 O validador funciona sem dependências; se `jsonschema` estiver instalado, usa validação
 completa de schema automaticamente.
 
-Fluxo obrigatório ao escrever um spec: **escrever → validar → renderizar → colar o diagrama no `.md`**.
-Nenhum spec é considerado pronto antes de sair `OK`/`AVISO` no validador (nunca `ERRO`).
+Fluxo obrigatório ao escrever um spec:
+**escrever → validar → verificar evidência → renderizar → colar o diagrama no `.md`**.
+
+Nenhum spec é considerado pronto antes de sair `OK`/`AVISO` no validador (nunca `ERRO`) **e**
+sem nenhum `ERRADO` na verificação de evidência.
+
+### Vereditos da verificação de evidência
+
+| Veredito | O que significa | O que fazer |
+|---|---|---|
+| `OK` | a âncora casa com a linha citada | nada |
+| `DESLOCADO` | a âncora está em outra linha do mesmo arquivo | `--fix-lines` reancora sozinho |
+| `DEFASADO` | a âncora sumiu e o commit do alvo mudou | reanalisar o fluxo, ou registrar a defasagem |
+| `ERRADO` | a âncora sumiu e o commit é o mesmo | a citação nasceu errada — abrir o arquivo e corrigir |
+| `SEM_ANCORA` | `source` sem `excerpt` | só tolerado em specVersion 1.0 |
+| `PULADO` | o projeto analisado não está nesta máquina | verificação é etapa local; declarar no `ANALISE.md` |
 
 ## Nomenclatura e local
 
