@@ -103,7 +103,7 @@ Licença de Contribuição (CLA), cujo aceite é verificado automaticamente a ca
 
 Dois pontos que economizam retrabalho:
 
-- **`./check.sh` é o portão.** Nenhum PR é incorporado com ele falhando.
+- **`./check.sh` é o gate.** Nenhum PR é incorporado com ele falhando.
 - **`docs/` não é versionado.** As análises descrevem sistemas de terceiros e ficam na máquina de
   quem analisou; o produto publicável é o agente.
 

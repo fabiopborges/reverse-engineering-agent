@@ -31,7 +31,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 Requisito: Python 3.8+ e `jsonschema`. **Não existe modo degradado**: o validador falha com instrução de instalação em vez de validar menos e dizer "OK".
 
-### O portão: `./check.sh`
+### O gate: `./check.sh`
 
 É o contrato do projeto. Roda quatro etapas e devolve um único código de saída:
 
@@ -143,7 +143,7 @@ $ python3 .claude/skills/spec-json/scripts/validate_spec.py /tmp/opt-dois-ramos.
   ERRO  messages[2].fragment: 'opt' com 2 ramos — use um 'alt' ou fragmentos separados
 1 spec(s) verificado(s), 1 com falha.
 
-# E o portão continua verde no repositório
+# E o gate continua verde no repositório
 $ ./check.sh
 Tudo conferido.
 ```
@@ -158,7 +158,7 @@ Tudo conferido.
 >
 > Marquei as três caixas da seção de licenciamento.
 
-Repare no que o exemplo demonstra e o revisor procura: **o par negativo/positivo**, o portão verde, e o trade-off dito em voz alta em vez de escondido na implementação.
+Repare no que o exemplo demonstra e o revisor procura: **o par negativo/positivo**, o gate verde, e o trade-off dito em voz alta em vez de escondido na implementação.
 
 ---
 

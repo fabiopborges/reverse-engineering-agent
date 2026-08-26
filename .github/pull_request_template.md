@@ -27,7 +27,7 @@
   $ 
   ```
 
-- **Portão do projeto:**
+- **Gate do projeto:**
   ```
   $ ./check.sh
   
