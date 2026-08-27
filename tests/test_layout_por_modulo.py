@@ -1,19 +1,17 @@
 """Layout por módulo — `docs/<slug>/sequence/<modulo>/specs/*.spec.json` (D1).
 
-Decisão travada: pasta plana até ~80 specs, por módulo acima disso. Estes testes
-descrevem o que já funciona hoje e o que **falha em silêncio** — que é o pior
-modo de falhar num repositório cuja promessa é cobertura declarada: o spec existe,
-ninguém confere, e o índice não o menciona.
+Decisão travada: pasta plana até ~80 specs, por módulo acima disso.
 
-Os `xfail(strict=True)` viram verde sozinhos quando a Fase 4 implementar o layout;
-quando isso acontecer, o pytest acusa XPASS e obriga a remover o marcador.
+Os dois casos abaixo **falhavam em silêncio** até a Fase 4 — o pior modo de falhar num
+repositório cuja promessa é cobertura declarada: o spec existia, ninguém conferia, e o
+índice não o mencionava. A correção foi de desenho, não remendo: a unidade de pareamento
+virou "uma pasta `specs` e o diretório que a contém", e o índice varre com rglob em vez
+de um glob de profundidade fixa.
 """
 from __future__ import annotations
 
 import json
 import pathlib
-
-import pytest
 
 from conftest import CHECK_DOCS, INDEX, VALIDATE, escrever_doc, rodar, spec_base
 
@@ -35,17 +33,13 @@ def test_validador_ja_encontra_spec_aninhado_e_deriva_o_slug(docs, alvo):
     assert "1 spec(s) verificado(s)" in r.out
 
 
-@pytest.mark.xfail(strict=True, reason="Fase 4: check_docs só olha <sequence>/specs/ e ignora "
-                                       "os specs por módulo — em silêncio")
-def test_check_docs_deveria_conferir_specs_por_modulo(docs, alvo):
+def test_check_docs_confere_specs_por_modulo(docs, alvo):
     _spec_em_modulo(docs, alvo)
     r = rodar(CHECK_DOCS, docs)
     assert r.code == 1 and "emissao-nota" in r.out
 
 
-@pytest.mark.xfail(strict=True, reason="Fase 4: index_projects usa glob fixo "
-                                       "'*/sequence/specs/*.spec.json' e não vê os módulos")
-def test_indice_deveria_listar_spec_por_modulo(docs, alvo):
+def test_indice_lista_spec_por_modulo(docs, alvo):
     _spec_em_modulo(docs, alvo)
     rodar(INDEX, docs)
     assert "emissao-nota" in (docs / "projeto-alvo" / "sequence" / "README.md").read_text(encoding="utf-8")

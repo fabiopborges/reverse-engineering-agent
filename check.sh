@@ -53,8 +53,9 @@ verifica python3 $S/verify_evidence.py "$@"
 secao "6/7 Documentação: diagramas, pareamento, seções e links"
 verifica python3 $S/check_docs.py "$@"
 
-secao "7/7 Índices"
+secao "7/7 Índices e cobertura por módulo"
 verifica python3 $S/index_projects.py --check
+verifica python3 $FM/coverage.py --check "${1:-docs}"
 
 if [ "$falhas" -eq 0 ]; then
   printf '\n\033[32mTudo conferido.\033[0m\n'

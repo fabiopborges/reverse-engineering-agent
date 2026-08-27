@@ -67,9 +67,10 @@ docs/
     entrypoints/<modulo>.json              inventário de pontos de entrada, um arquivo por módulo
     analysis-state.json                    backlog retomável: orçamento, ordem, feito, fora + motivo
     sequence/
-      README.md                          índice dos fluxos do projeto (gerado)
-      ANALISE.md                         escopo, método, cobertura, limitações
+      README.md                          índice dos fluxos, agrupado por módulo (gerado)
+      ANALISE.md                         escopo e método (à mão) + cobertura por módulo (gerada)
       <id>.md                            documentação legível de cada fluxo
+      <modulo>/specs/<id>.spec.json      layout alternativo, acima de ~80 specs
       binarios.md                        inventário de compilados (quando houver)
       specs/<id>.spec.json               fluxo estruturado e validável
     security/
@@ -94,6 +95,7 @@ python3 $FM/plan_analysis.py docs/<projeto>/ [--cota 4] [--teto 40]        # bac
 python3 $FM/plan_analysis.py --validar docs/<projeto>/analysis-state.json
 python3 $FM/plan_analysis.py docs/<projeto>/ --marcar <jornada> --status traced \
         --spec sequence/specs/<id>.spec.json --custo <tokens>   # registro de uma onda
+python3 $FM/coverage.py [--check] [docs/<projeto>/]        # cobertura por módulo + mapa de dependências
 
 S=.claude/skills/spec-json/scripts
 python3 $S/validate_spec.py [--strict] [docs/<projeto>/]   # schema + regras semânticas
@@ -167,6 +169,21 @@ estourasse no meio, não havia de onde recomeçar. Agora ele é arquivo.
   **se recalibra sozinha** com o `costTokens` das três primeiras jornadas reais do projeto.
 - Ponto de entrada fora de qualquer módulo (rota no `urls.py` do projeto) é contado e declarado,
   não some.
+
+## Cobertura declarada por módulo
+
+`coverage.py` gera, entre marcadores, o bloco de cobertura do `ANALISE.md`: tabela módulo ×
+(entradas, jornadas, rastreadas, %), os módulos **sem nenhum fluxo**, os fluxos **sem módulo**,
+a soma dos motivos de exclusão do backlog e o mapa de dependências em Mermaid.
+
+- O índice do projeto (`sequence/README.md`) é agrupado por módulo, e o catálogo (`docs/README.md`)
+  ganha "N de M módulos com ao menos um fluxo". "8 fluxos" sem denominador não diz nada.
+- **Dois layouts** (decisão D1): plano em `sequence/specs/` até ~80 specs, por módulo em
+  `sequence/<modulo>/specs/` acima disso. A unidade de pareamento do `check_docs.py` é uma pasta
+  `specs` e o diretório que a contém — os dois funcionam sem caso especial.
+- O mapa de dependências vem de `dependsOn`, que só existe onde o manifesto o declara. Sem
+  aresta, o script **explica por quê** em vez de desenhar caixas soltas. Acima de 15 módulos, os
+  nós são agrupados por profundidade de dependência. Ciclo entre módulos é reportado como achado.
 
 ## Testes das ferramentas
 

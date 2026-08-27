@@ -124,29 +124,34 @@ def main() -> int:
     falhas = 0
     total = 0
     for pasta in pastas:
-        print(f"\n### {pasta}")
-        mds = sorted(p for p in pasta.glob("*.md") if p.name not in NAO_SAO_FLUXO)
-        specs = sorted((pasta / "specs").glob("*.spec.json"))
+        # Dois layouts (decisão D1): plano em <sequence>/specs/ até ~80 specs, por módulo em
+        # <sequence>/<modulo>/specs/ acima disso. A unidade de pareamento é uma pasta `specs`
+        # e o diretório que a contém — assim os dois funcionam sem caso especial.
+        grupos = sorted({d.parent for d in pasta.rglob("specs") if d.is_dir()}) or [pasta]
+        for base in grupos:
+            print(f"\n### {base}")
+            mds = sorted(p for p in base.glob("*.md") if p.name not in NAO_SAO_FLUXO)
+            specs = sorted((base / "specs").glob("*.spec.json"))
 
-        # pareamento nos dois sentidos
-        nomes_md = {p.stem for p in mds}
-        nomes_spec = {p.name.removesuffix(".spec.json") for p in specs}
-        for orfao in sorted(nomes_spec - nomes_md):
-            print(f"[ERRO] {pasta}: spec sem documentação — falta {orfao}.md")
-            falhas += 1
-        for orfao in sorted(nomes_md - nomes_spec):
-            print(f"[ERRO] {pasta}: documentação sem spec — {orfao}.md não tem specs/{orfao}.spec.json")
-            falhas += 1
-
-        for md in mds:
-            spec_path = pasta / "specs" / f"{md.stem}.spec.json"
-            if not spec_path.exists():
-                continue  # já reportado como órfão
-            total += 1
-            rep = conferir_fluxo(md, spec_path, render, args.fix)
-            print(rep.render())
-            if rep.erros:
+            # pareamento nos dois sentidos
+            nomes_md = {p.stem for p in mds}
+            nomes_spec = {p.name.removesuffix(".spec.json") for p in specs}
+            for orfao in sorted(nomes_spec - nomes_md):
+                print(f"[ERRO] {base}: spec sem documentação — falta {orfao}.md")
                 falhas += 1
+            for orfao in sorted(nomes_md - nomes_spec):
+                print(f"[ERRO] {base}: documentação sem spec — {orfao}.md não tem specs/{orfao}.spec.json")
+                falhas += 1
+
+            for md in mds:
+                spec_path = base / "specs" / f"{md.stem}.spec.json"
+                if not spec_path.exists():
+                    continue  # já reportado como órfão
+                total += 1
+                rep = conferir_fluxo(md, spec_path, render, args.fix)
+                print(rep.render())
+                if rep.erros:
+                    falhas += 1
 
     print(f"\n{total} documento(s) conferido(s), {falhas} com falha.")
     return 1 if falhas else 0
