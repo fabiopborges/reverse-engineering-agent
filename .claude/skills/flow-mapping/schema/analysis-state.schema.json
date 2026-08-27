@@ -1,0 +1,295 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local/re-agent/analysis-state.schema.v1.0.json",
+  "title": "Estado da análise — backlog retomável de jornadas",
+  "description": "O que impede o inventário de morrer com a sessão. Guarda orçamento, o que já foi rastreado, o que está pendente e o que foi deixado de fora COM MOTIVO. É lido pelo orquestrador a cada onda.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "project",
+    "budget",
+    "modules",
+    "journeys"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "enum": [
+        "1.0"
+      ]
+    },
+    "project": {
+      "type": "object",
+      "required": [
+        "name",
+        "slug",
+        "root"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+        },
+        "root": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "generatedAt": {
+      "type": "string"
+    },
+    "budget": {
+      "type": "object",
+      "required": [
+        "flowsPerModule",
+        "flowsTotal"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "flowsPerModule": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "flowsTotal": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "estimatedTokensPerFlow": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "estimateBasis": {
+          "type": "string",
+          "description": "'padrão (não medido)' ou 'medido em N jornadas deste projeto'. Estimativa sem base declarada é chute com aparência de número."
+        },
+        "spentTokens": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "modules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "criticality": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "entrypoints": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "journeys": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "planned": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "traced": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "in-progress",
+              "done",
+              "empty"
+            ]
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "journeys": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "entrypoints",
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "module": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "entrypoints": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            },
+            "description": "ids de pontos de entrada, no formato '<modulo>/<id>'. Vários quando a jornada nasce em mais de um gatilho (rota + task + consumer)."
+          },
+          "crossesModules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Outros módulos que a jornada atravessa. A jornada PERTENCE ao módulo do seu ponto de entrada — regra de desempate contra o mesmo fluxo duplicado em dois módulos."
+          },
+          "category": {
+            "enum": [
+              "auth",
+              "domain-write",
+              "integration",
+              "read",
+              "job",
+              "util"
+            ]
+          },
+          "categoryDerived": {
+            "type": "boolean",
+            "description": "true = derivada do verbo/tipo pelo planejador, não classificada por quem leu."
+          },
+          "criticality": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "rank": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Posição na ordem de prioridade dentro do módulo."
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "tracing",
+              "traced",
+              "skipped",
+              "failed"
+            ]
+          },
+          "skipReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "spec": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Caminho do spec.json quando rastreada."
+          },
+          "costTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "mergedFrom": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Jornadas candidatas que o agente fundiu nesta."
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "modulesTotal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "modulesWithJourney": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "modulesWithoutJourney": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "entrypointsTotal": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "entrypointsPlanned": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "entrypointsSkipped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "journeysTraced": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "journeysWithoutModule": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Jornadas que partem de código fora de qualquer módulo — rota no urls.py do projeto, script solto. Contar é o que impede que sumam."
+        }
+      }
+    },
+    "openQuestions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -8,15 +8,35 @@ cd "$(dirname "$0")"
 
 S=.claude/skills/spec-json/scripts
 SEC=.claude/skills/security-posture/scripts
+FM=.claude/skills/flow-mapping/scripts
 falhas=0
 
 secao() { printf '\n\033[1m== %s\033[0m\n' "$1"; }
 verifica() { if ! "$@"; then falhas=$((falhas+1)); fi; }
 
-secao "1/5 Schema e regras semânticas dos specs de fluxo"
+secao "1/7 Schema e regras semânticas dos specs de fluxo"
 verifica python3 $S/validate_spec.py "$@"
 
-secao "2/5 Achados de segurança: schema, códigos ASVS e coerência de categoria"
+secao "2/7 Mapa de módulos: schema, ids únicos e dependências existentes"
+mapfile -t mapas < <(find "${1:-docs}" -name "modules.json" 2>/dev/null)
+if [ "${#mapas[@]}" -eq 0 ]; then
+  echo "nenhum modules.json — projeto ainda não decomposto em módulos"
+else
+  for m in "${mapas[@]}"; do verifica python3 $FM/discover_modules.py --validar "$m"; done
+fi
+
+secao "3/7 Inventários de pontos de entrada e backlog de jornadas"
+mapfile -t estados < <(find "${1:-docs}" -name "analysis-state.json" 2>/dev/null)
+if [ "${#estados[@]}" -eq 0 ]; then
+  echo "nenhum analysis-state.json — projeto ainda não planejado (/re-plan)"
+else
+  for e in "${estados[@]}"; do
+    verifica python3 $FM/plan_analysis.py --validar-inventarios "$(dirname "$e")"
+    verifica python3 $FM/plan_analysis.py --validar "$e"
+  done
+fi
+
+secao "4/7 Achados de segurança: schema, códigos ASVS e coerência de categoria"
 mapfile -t achados < <(find "${1:-docs}" -name "findings.json" -o -name "*.findings.json" 2>/dev/null)
 achados+=(.claude/skills/security-posture/references/example.findings.json)
 encontrados=0
@@ -27,13 +47,13 @@ for f in "${achados[@]}"; do
 done
 [ "$encontrados" -eq 0 ] && echo "nenhum arquivo de achados — nada a validar"
 
-secao "3/5 Evidência: âncoras contra o código-fonte analisado"
+secao "5/7 Evidência: âncoras contra o código-fonte analisado"
 verifica python3 $S/verify_evidence.py "$@"
 
-secao "4/5 Documentação: diagramas, pareamento, seções e links"
+secao "6/7 Documentação: diagramas, pareamento, seções e links"
 verifica python3 $S/check_docs.py "$@"
 
-secao "5/5 Índices"
+secao "7/7 Índices"
 verifica python3 $S/index_projects.py --check
 
 if [ "$falhas" -eq 0 ]; then

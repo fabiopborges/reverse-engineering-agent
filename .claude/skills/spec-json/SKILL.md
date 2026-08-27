@@ -36,7 +36,9 @@ Exemplo completo e comentado: `references/example.spec.json` — leia antes de e
 Estrutura mínima:
 
 ```
-specVersion "1.0" | id (kebab-case, == nome do arquivo sem .spec.json)
+specVersion "1.2" | id (kebab-case, == nome do arquivo sem .spec.json)
+module {id, name}  →  a que módulo do modules.json a jornada pertence (1.2 exige)
+crossesModules[]   →  os OUTROS módulos atravessados
 title | description | entrypoint{kind,reference,source}
 actors[] (>=2)  →  id, name, type
 messages[]      →  passos ordenados: mensagem OU { "fragment": {...} }
@@ -59,6 +61,14 @@ crítica/lock), `try` (try-catch — renderiza como `critical`).
 
 Cada fragmento tem `branches[]`; use `condition: "else"` para o ramo padrão de um `alt`.
 Fragmentos aninham livremente (um `branch.messages` aceita outros fragmentos).
+
+### Módulo e propriedade da jornada
+
+A jornada pertence ao módulo do seu **ponto de entrada**; os demais módulos que ela atravessa vão
+em `crossesModules`. É a regra de desempate que impede o mesmo fluxo de ser rastreado duas vezes,
+uma de cada lado da fronteira — o erro clássico de dividir a análise por módulo. O validador
+reprova `module.id` que não existe no `modules.json` e acusa dois specs com o mesmo ponto de
+entrada em módulos diferentes.
 
 ### Atores
 Um ator = um participante do diagrama, não um arquivo. Agrupe: `UserController` +

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://local/re-agent/spec.schema.v1.1.json",
+  "$id": "https://local/re-agent/spec.schema.v1.2.json",
   "title": "Sequence Flow Spec",
   "description": "Descrição estruturada de uma jornada/fluxo de execução, renderizável em Mermaid/PlantUML e rastreável até o código-fonte.",
   "type": "object",
@@ -20,9 +20,10 @@
     "specVersion": {
       "enum": [
         "1.0",
-        "1.1"
+        "1.1",
+        "1.2"
       ],
-      "description": "1.1 exige 'excerpt' em message.source (âncora de conteúdo que torna a citação verificável). 1.0 é aceito para specs anteriores a essa exigência; o validador rebaixa a falta de excerpt a AVISO nesses. Ver schema/CHANGELOG.md."
+      "description": "1.2 exige 'module' (a que módulo do modules.json esta jornada pertence). 1.1 exige 'excerpt' em message.source (âncora de conteúdo que torna a citação verificável). 1.0 é aceito para specs anteriores a essas exigências; o validador rebaixa a falta a AVISO nesses. Ver schema/CHANGELOG.md."
     },
     "id": {
       "type": "string",
@@ -67,6 +68,32 @@
           "description": "Linguagens/frameworks predominantes."
         }
       }
+    },
+    "module": {
+      "type": "object",
+      "description": "Módulo ao qual esta jornada pertence — id de modules.json. A jornada pertence ao módulo do seu PONTO DE ENTRADA; os demais módulos que ela atravessa vão em 'crossesModules'. Obrigatório a partir do specVersion 1.2.",
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Nome de negócio, como está no modules.json."
+        }
+      }
+    },
+    "crossesModules": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+      },
+      "description": "Outros módulos atravessados pela jornada. Registrar aqui é o que evita rastrear o mesmo fluxo duas vezes, uma em cada módulo."
     },
     "title": {
       "type": "string",

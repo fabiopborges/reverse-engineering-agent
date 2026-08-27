@@ -1,5 +1,27 @@
 # Histórico do schema de spec de fluxo
 
+## 1.2 — 2026-08-26
+
+**Módulo como campo do spec.** `module` (`id` + `name`) passa a ser exigido: a que módulo do
+`modules.json` a jornada pertence. `crossesModules` registra os demais módulos atravessados.
+
+Motivo: sem essa ligação, "8 fluxos analisados" é um numerador sem denominador — ninguém sabe se
+são 8 de 10 ou 8 de 500. Medição numa análise real (aplicação Django de 12 módulos, 8 fluxos já
+documentados): o cruzamento mostrou **4 módulos sem nenhum fluxo** e 16 referências caindo fora de
+qualquer módulo, na configuração do projeto. O log daquela análise citava três desses módulos em
+prosa, na seção do que ficou de fora; o que não existia era um número conferível por máquina.
+
+Regra de propriedade, aplicada pelo validador: a jornada pertence ao módulo do seu **ponto de
+entrada**. Os demais vão em `crossesModules`. Sem isso, o mesmo fluxo é rastreado duas vezes, uma
+por módulo — o erro clássico da orquestração em duas camadas.
+
+`module.id` inexistente no `modules.json` do projeto é **erro**, não aviso: apontar para módulo que
+não existe manda quem lê procurar no lugar errado, exatamente como uma âncora errada.
+
+**Compatibilidade.** `specVersion` aceita `"1.0"`, `"1.1"` e `"1.2"`. Em specs anteriores a 1.2 a
+falta de `module` é AVISO — e só quando o projeto tem `modules.json`. Os 16 specs existentes
+permanecem em 1.0 e ganham `module` quando forem regenerados.
+
 ## 1.1 — 2026-08-26
 
 **Âncora de conteúdo obrigatória.** `message.source.excerpt` passa a ser exigido: o texto exato

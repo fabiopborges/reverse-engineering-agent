@@ -10,7 +10,9 @@ Copie `.claude/` para dentro do repositório a ser analisado (ou aponte o Claude
 
 | Comando | Efeito |
 |---|---|
-| `/re-analyze` | análise completa: reconhecimento → pontos de entrada → fluxos → specs + docs |
+| `/re-modules` | decompõe o projeto em módulos, com evidência → `modules.json` (não rastreia nada) |
+| `/re-plan` | inventaria pontos de entrada por módulo e mostra a matriz de cobertura e custo → `analysis-state.json` |
+| `/re-analyze` | análise completa: reconhecimento → módulos → pontos de entrada → fluxos → specs + docs |
 | `/re-flow <fluxo>` | mapeia uma jornada específica |
 | `/re-binary <artefato>` | triagem estática de binário |
 | `/re-security` | avalia postura de segurança → `security-posture-report.md` (OWASP + ASVS) |
@@ -19,10 +21,11 @@ Copie `.claude/` para dentro do repositório a ser analisado (ou aponte o Claude
 ## Arquitetura
 
 ```
-.claude/agents/     reverse-engineer (orquestrador) + entrypoint-scout, flow-tracer,
-                    binary-analyst, flow-doc-writer, security-analyst
+.claude/agents/     reverse-engineer (orquestrador) → module-analyst (dono de um módulo) →
+                    entrypoint-scout · flow-tracer      + module-scout, binary-analyst,
+                    flow-doc-writer, security-analyst
 .claude/skills/     flow-mapping · spec-json · binary-triage · flow-docs · security-posture
-.claude/commands/   /re-analyze /re-flow /re-binary /re-security /re-validate
+.claude/commands/   /re-modules /re-plan /re-analyze /re-flow /re-binary /re-security /re-validate
 ```
 
 A engenharia reversa não foi substituída pela avaliação de segurança: ela é a **fonte de dados**
@@ -60,6 +63,9 @@ tocado. Assim as análises se acumulam organizadas em um catálogo.
 docs/
   README.md                              catálogo de todos os projetos (gerado)
   <slug-do-projeto>/
+    modules.json                           mapa de módulos: fronteira, tipo, dependência, evidência
+    entrypoints/<modulo>.json              inventário de pontos de entrada, um arquivo por módulo
+    analysis-state.json                    backlog retomável: orçamento, ordem, feito, fora + motivo
     sequence/
       README.md                          índice dos fluxos do projeto (gerado)
       ANALISE.md                         escopo, método, cobertura, limitações
@@ -78,7 +84,16 @@ da pasta. Reanalisar o mesmo projeto **atualiza** a pasta existente.
 ## Ferramentas determinísticas
 
 ```bash
-./check.sh [docs/<projeto>/]        # tudo abaixo, um exit code
+./check.sh [docs/<projeto>/]        # confere uma ANÁLISE: tudo abaixo, um exit code
+./test.sh                           # confere as FERRAMENTAS: pytest sobre tests/
+
+FM=.claude/skills/flow-mapping/scripts
+python3 $FM/discover_modules.py <raiz> --json docs/<projeto>/modules.json   # fronteiras por manifesto
+python3 $FM/discover_modules.py --validar docs/<projeto>/modules.json
+python3 $FM/plan_analysis.py docs/<projeto>/ [--cota 4] [--teto 40]        # backlog + custo estimado
+python3 $FM/plan_analysis.py --validar docs/<projeto>/analysis-state.json
+python3 $FM/plan_analysis.py docs/<projeto>/ --marcar <jornada> --status traced \
+        --spec sequence/specs/<id>.spec.json --custo <tokens>   # registro de uma onda
 
 S=.claude/skills/spec-json/scripts
 python3 $S/validate_spec.py [--strict] [docs/<projeto>/]   # schema + regras semânticas
@@ -106,8 +121,67 @@ cada `message.source` com a linha citada no projeto analisado e devolve `OK`, `D
 (reancorável), `DEFASADO` (o alvo mudou) ou `ERRADO` (a citação nasceu errada). Também varre
 `docs/` atrás de credencial transcrita. Exige o projeto analisado na máquina; sem ele, marca
 `PULADO` com motivo em vez de fingir que verificou.
+
 `triage.py` parseia ELF/PE/Mach-O/ZIP/.class/.pyc/wasm com a biblioteca padrão do Python —
 mesma saída nos três sistemas operacionais, sem `file`, `readelf` ou `strings` instalados.
+
+## Orquestração em duas camadas
+
+Três camadas, cada uma com sua janela:
+
+```
+reverse-engineer     decide escopo, orçamento e prioridade. Lê manifestos, nunca código.
+  └─ module-analyst  dono de UM módulo (1 por módulo, em ondas de 6 a 8)
+       ├─ entrypoint-scout   inventaria os pontos de entrada daquele módulo
+       └─ flow-tracer        rastreia UMA jornada e GRAVA o spec.json dela
+```
+
+Duas decisões sustentam isso:
+
+1. **Quem lê a linha é quem grava a âncora.** O `flow-tracer` escreve o próprio `spec.json` em vez
+   de devolver prosa para o orquestrador transcrever. A transcrição era onde cada jornada cruzava
+   o contexto do orquestrador duas vezes — e onde nasceram as referências erradas de uma análise
+   real. Sem essa mudança, acrescentar a camada de módulo só multiplicaria o gargalo por N.
+2. **O que sobe são manifestos, não conteúdo.** Um subagente que devolve código ou spec inteiro
+   desfaz o ganho da camada.
+
+O aninhamento de subagentes foi **verificado nesta plataforma**, não suposto: um subagente disparou
+outro e recebeu a resposta. Ainda assim o desenho não depende disso — se o aninhamento faltar, o
+orquestrador roda o mesmo laço de ondas lendo o backlog do disco, e o contexto continua plano
+porque o estado é arquivo, não conversa.
+
+O `analysis-state.json` tem **um dono**: o orquestrador, que marca uma jornada por vez. A regra é
+essa, e há trava de arquivo em `--marcar` para o caso de ela ser quebrada — duas marcações
+simultâneas perderiam uma das duas em silêncio.
+
+## Estado que sobrevive à sessão
+
+O inventário de pontos de entrada custava ~190k tokens e morria com o contexto: se a janela
+estourasse no meio, não havia de onde recomeçar. Agora ele é arquivo.
+
+- `entrypoints/<modulo>.json` — **um por módulo**, não um por projeto: vários scouts rodam em
+  paralelo e cada um é dono exclusivo do que grava.
+- `analysis-state.json` — backlog ordenado por `category` × criticidade, cota por módulo, teto
+  global, e o **motivo de cada exclusão**. Replanejar nunca rebaixa jornada já rastreada.
+- A estimativa de custo começa em 40k tokens/jornada declarada como "padrão (não medido)" e
+  **se recalibra sozinha** com o `costTokens` das três primeiras jornadas reais do projeto.
+- Ponto de entrada fora de qualquer módulo (rota no `urls.py` do projeto) é contado e declarado,
+  não some.
+
+## Testes das ferramentas
+
+`tests/` cobre o contrato de linha de comando dos scripts — argumentos, stdout e exit code —, que é
+como o `check.sh`, o CI e o agente os chamam. O padrão é **degradar uma coisa de cada vez** a partir
+de um spec base válido: assim a falha aponta para a regra que parou de valer, não para o fixture.
+
+- Renderização de diagrama é travada em *golden file*. Mudança de propósito regenera o golden no
+  mesmo commit — a documentação já publicada passa a acusar defasagem se ela mudar por acidente.
+- Bug latente conhecido entra como `xfail(strict=True)` com motivo, não como comentário. Quando for
+  corrigido, o pytest acusa `XPASS` e obriga a remover o marcador.
+- `tests/test_escala.py` roda a conferência em 120 specs (720 âncoras) e mede o tempo: ferramenta
+  que só fecha em projeto pequeno empurra o operador a "conferir a olho".
+- `tests/test_layout_por_modulo.py` registra, em teste, o que ainda **falha em silêncio** no layout
+  por módulo — o pior modo de falhar num repositório cuja promessa é cobertura declarada.
 
 ## Regras invioláveis
 

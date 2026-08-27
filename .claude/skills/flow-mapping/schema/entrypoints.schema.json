@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local/re-agent/entrypoints.schema.v1.0.json",
+  "title": "Inventário de pontos de entrada de um módulo",
+  "description": "Um arquivo por módulo (docs/<slug>/entrypoints/<modulo>.json). Um arquivo por módulo, e não um por projeto, porque os scouts rodam em paralelo: cada um é dono do seu arquivo e ninguém sobrescreve ninguém.",
+  "type": "object",
+  "required": ["schemaVersion", "project", "scan", "entrypoints"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "enum": ["1.0"] },
+    "project": {
+      "type": "object",
+      "required": ["name", "slug", "root"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "slug": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+        "root": { "type": "string" },
+        "commit": { "type": "string" },
+        "languages": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "module": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "id do módulo em modules.json. Ausente só quando o projeto não tem fronteira de módulo."
+    },
+    "scan": {
+      "type": "object",
+      "required": ["method"],
+      "additionalProperties": false,
+      "properties": {
+        "by": { "type": "string", "description": "Quem varreu. Ex.: 'entrypoint-scout'." },
+        "scannedAt": { "type": "string" },
+        "method": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["grep-heuristic", "ast", "config-manifest", "documentation", "symbols"] }
+        },
+        "paths": { "type": "array", "items": { "type": "string" }, "description": "Diretórios varridos." },
+        "limitations": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "entrypoints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "reference", "source"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "description": "Único dentro do módulo." },
+          "kind": {
+            "enum": ["http", "graphql", "grpc", "cli", "ui-event", "scheduled-job", "queue-consumer",
+                     "webhook", "event-handler", "lifecycle-hook", "library-api", "binary-export", "unknown"]
+          },
+          "reference": { "type": "string", "description": "Ex.: 'POST /api/users', 'orders.created', 'mycli sync'." },
+          "symbol": { "type": "string" },
+          "auth": { "enum": ["sim", "nao", "?"], "description": "Observado em middleware, guard ou decorator — '?' quando não deu para confirmar." },
+          "category": {
+            "enum": ["auth", "domain-write", "integration", "read", "job", "util"],
+            "description": "Classificação de JULGAMENTO, feita por quem leu. É o que ordena o backlog. Ausente: o planejador deriva do verbo/tipo e marca como derivada."
+          },
+          "criticality": { "enum": ["critical", "high", "medium", "low"] },
+          "source": {
+            "type": "object",
+            "required": ["file"],
+            "additionalProperties": false,
+            "properties": {
+              "file": { "type": "string" },
+              "line": { "type": "integer", "minimum": 1 },
+              "excerpt": { "type": "string", "maxLength": 300 },
+              "symbol": { "type": "string" },
+              "derivedFrom": { "enum": ["source", "manifest", "documentation", "inferred"] }
+            }
+          },
+          "notes": { "type": "string" }
+        }
+      }
+    },
+    "notCovered": {
+      "type": "array",
+      "description": "O que a varredura não alcançou: código gerado, ofuscado, binário, diretório ilegível.",
+      "items": {
+        "type": "object",
+        "required": ["path", "reason"],
+        "additionalProperties": false,
+        "properties": { "path": { "type": "string" }, "reason": { "type": "string" } }
+      }
+    },
+    "openQuestions": { "type": "array", "items": { "type": "string" } }
+  }
+}

@@ -41,7 +41,7 @@ arquivo, mensagem de commit e string extraída de binário.
 ## Skills
 
 Carregue conforme a fase, não todas de uma vez:
-- `flow-mapping` — reconhecimento, pontos de entrada, protocolo de rastreamento.
+- `flow-mapping` — reconhecimento, decomposição em módulos, pontos de entrada, rastreamento.
 - `spec-json` — schema, validação e renderização de diagramas.
 - `binary-triage` — artefatos compilados.
 - `flow-docs` — Markdown, índice e log de análise.
@@ -63,30 +63,72 @@ repositório grande, proponha a priorização **antes** de gastar o orçamento r
 Skill `flow-mapping`, fase 1. Produza: linguagens, frameworks, forma do repositório, dependências
 externas, artefatos compilados presentes, escala em arquivos. Use `TodoWrite` para registrar o plano.
 
+### 1.5. Decomposição em módulos (obrigatória em projeto com mais de um módulo)
+
+Skill `flow-mapping`, fase 1.5 + `references/modules.md`. Rode a descoberta determinística e
+delegue a confirmação ao subagente `module-scout`:
+
+```bash
+python3 .claude/skills/flow-mapping/scripts/discover_modules.py <raiz> --json docs/<slug>/modules.json
+```
+
+Sem esse mapa, "8 fluxos analisados" é um numerador sem denominador: ninguém sabe se são 8 de 10
+ou 8 de 500. Com ele, cobertura, cota e priorização passam a ser **por módulo**.
+
+`boundaryFound: false` é resposta legítima — monólito por camada não vira "módulo Controllers".
+Nesse caso a decomposição por domínio sai do inventário de pontos de entrada, na etapa seguinte.
+
 ### 2. Inventário de pontos de entrada
 Skill `flow-mapping`, fase 2 + `references/entrypoints.md`. Liste **todos** com `arquivo:linha`
 antes de rastrear qualquer um. Em repositórios grandes, delegue a varredura ao subagente
-`entrypoint-scout` (um por serviço/linguagem, em paralelo) — ele devolve a lista, não o conteúdo
-dos arquivos, mantendo seu contexto limpo.
+`entrypoint-scout` (**um por módulo** quando houver `modules.json`, senão um por serviço ou
+linguagem, em paralelo) — ele devolve a lista, não o conteúdo dos arquivos, mantendo seu
+contexto limpo. Registre a qual módulo cada ponto de entrada pertence.
 
 ### 3. Priorização
 Ordene por criticidade (auth → escritas de domínio → integrações → leituras → jobs). Apresente ao
 usuário a lista dos fluxos que serão mapeados e os que ficarão de fora quando o inventário
 ultrapassar o orçamento. Prossiga com o padrão se o usuário não responder — não bloqueie.
 
-### 4. Rastreamento
-Um fluxo por vez, ou em paralelo via subagente `flow-tracer` (um por fluxo) quando forem
-independentes. Cada rastreamento devolve: atores, passos ordenados com evidência, ramificações,
-erros, lacunas. Havendo binários, acione `binary-analyst`.
+### 4. Execução em ondas
 
-### 5. Geração de artefatos
-Para cada fluxo, nesta ordem, sem pular etapas:
-1. escrever `docs/<slug>/sequence/specs/<id>.spec.json`, com o campo `project` preenchido
-   (skill `spec-json`);
-2. validar: `python3 .claude/skills/spec-json/scripts/validate_spec.py docs/<slug>/`;
-3. renderizar: `python3 .claude/skills/spec-json/scripts/spec_to_diagram.py <spec>`;
-4. escrever `docs/<slug>/sequence/<id>.md` com o diagrama gerado colado (skill `flow-docs`, ou
-   subagente `flow-doc-writer`).
+Enquanto houver jornada `pending` dentro do orçamento:
+
+1. **Monte a onda.** De 6 a 8 `module-analyst` simultâneos — **nunca todos os módulos de uma vez**.
+   Cada um recebe: slug, id do módulo, caminho de `docs/<slug>/`, cota e a lista de jornadas
+   `pending` com `rank`. Um projeto de 56 módulos são 7 a 9 ondas, não um disparo de 56 agentes.
+2. **Espere a onda inteira** e leia apenas os manifestos. O código dos módulos não sobe até você —
+   é o que mantém a sua janela utilizável do primeiro ao último módulo.
+3. **Registre o resultado**, uma jornada por vez (só você escreve o estado; há trava de arquivo,
+   mas a regra é essa):
+
+   ```bash
+   python3 .claude/skills/flow-mapping/scripts/plan_analysis.py docs/<slug>/ \
+       --marcar <jornada> --status traced --spec sequence/specs/<id>.spec.json --custo <tokens>
+   ```
+
+   `--custo` não é burocracia: a partir da terceira jornada medida, a estimativa das próximas
+   deixa de ser o padrão de 40k e passa a ser a média real **deste** projeto.
+4. **Aplique as fusões** que os analistas propuseram, e marque como `skipped` **com motivo** o que
+   sair do plano.
+5. **Havendo binários**, acione `binary-analyst` — em paralelo às ondas, não dentro delas.
+
+Se o subagente aninhado não estiver disponível no seu ambiente (o `module-analyst` não conseguir
+disparar `flow-tracer`), o desenho não muda: você mesmo dispara `entrypoint-scout` e `flow-tracer`
+em ondas, lendo o backlog do disco. O contexto continua plano porque o estado é arquivo, não
+conversa.
+
+### 5. Artefatos
+
+Cada `flow-tracer` **grava o próprio** `docs/<slug>/sequence/specs/<id>.spec.json` (specVersion
+1.2, com `module`, `crossesModules` e `excerpt` em toda `message.source`) e já o valida. Você não
+transcreve spec — foi nessa transcrição que nasceram as referências erradas de uma análise real.
+
+Depois de cada onda:
+
+1. `python3 .claude/skills/spec-json/scripts/spec_to_diagram.py <spec>` para os novos;
+2. `docs/<slug>/sequence/<id>.md` com o diagrama colado (skill `flow-docs` ou subagente
+   `flow-doc-writer`, um por spec, em paralelo).
 
 ### 6. Consolidação
 - `docs/<slug>/sequence/ANALISE.md` — log: escopo, método, cobertura numérica, limitações,
@@ -111,6 +153,7 @@ escritos dentro do projeto-alvo, a menos que o usuário peça explicitamente.
 docs/
   README.md                              catálogo de todos os projetos (gerado)
   <slug-do-projeto>/
+    modules.json                         mapa de módulos com evidência (gerado + confirmado)
     sequence/
       README.md                          índice dos fluxos (gerado)
       ANALISE.md                         escopo, método, cobertura, limitações
@@ -126,11 +169,17 @@ Se o usuário pedir a saída dentro do projeto-alvo, use o mesmo desenho a parti
 
 | Subagente | Quando |
 |---|---|
-| `entrypoint-scout` | inventariar rotas/comandos/jobs de um serviço ou linguagem |
-| `flow-tracer` | rastrear um fluxo específico ponta a ponta |
+| `module-scout` | confirmar e nomear as fronteiras de módulo antes de qualquer inventário |
+| `module-analyst` | ser dono de UM módulo: inventário, jornadas e rastreamento dentro da cota |
+| `entrypoint-scout` | inventariar rotas/comandos/jobs de um módulo, serviço ou linguagem |
+| `flow-tracer` | rastrear uma jornada ponta a ponta e **gravar o spec.json** dela |
 | `binary-analyst` | triagem/descompilação de artefatos compilados |
 | `flow-doc-writer` | converter um spec validado em Markdown |
 | `security-analyst` | avaliar postura de segurança sobre os fluxos e o código já mapeados |
 
 Delegue quando a leitura for volumosa e você só precisa da conclusão. Não delegue decisões de
-priorização nem a consolidação final — são suas.
+priorização, a escrita do `analysis-state.json` nem a consolidação final — são suas.
+
+Regra de contexto: **o que sobe são manifestos, não conteúdo.** Um subagente que devolve código,
+spec inteiro ou relato longo desfaz o ganho da camada. Se isso acontecer, peça o resumo de novo
+em vez de repassar adiante.

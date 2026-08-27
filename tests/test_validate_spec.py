@@ -173,3 +173,93 @@ def test_nenhum_spec_encontrado_falha(tmp_path):
     assert r.code == 1
     assert "nenhum spec encontrado" in r.texto
 
+
+# ------------------------------------------------------- módulo (specVersion 1.2)
+
+def escrever_mapa(docs, *ids, slug="projeto-alvo"):
+    (docs / slug).mkdir(parents=True, exist_ok=True)
+    (docs / slug / "modules.json").write_text(json.dumps({
+        "schemaVersion": "1.0",
+        "project": {"name": "Projeto Alvo", "slug": slug, "root": "/tmp/alvo"},
+        "detection": {"tool": "teste", "method": ["manifest"], "boundaryFound": True},
+        "modules": [{"id": i, "name": i.title(), "paths": [i], "kind": "django-app",
+                     "confidence": "high",
+                     "evidence": [{"file": "settings.py", "line": 1, "excerpt": i}]} for i in ids],
+    }, ensure_ascii=False), encoding="utf-8")
+
+
+def test_1_2_exige_modulo(docs, alvo):
+    spec = spec_base(alvo, versao="1.2")
+    escrever_spec(docs, spec)
+    r = rodar(VALIDATE, docs)
+    assert r.code == 1
+    assert "specVersion 1.2 exige 'module'" in r.out
+
+
+def test_1_2_com_modulo_valido_passa(docs, alvo):
+    escrever_mapa(docs, "pedidos")
+    spec = spec_base(alvo, versao="1.2")
+    spec["module"] = {"id": "pedidos", "name": "Pedidos"}
+    escrever_spec(docs, spec)
+    r = rodar(VALIDATE, docs)
+    assert r.code == 0, r
+
+
+def test_modulo_inexistente_no_mapa_e_erro(docs, alvo):
+    """Apontar para módulo que não existe manda quem lê procurar no lugar errado —
+    é o mesmo dano de uma âncora errada."""
+    escrever_mapa(docs, "pedidos")
+    spec = spec_base(alvo, versao="1.2")
+    spec["module"] = {"id": "faturamento", "name": "Faturamento"}
+    escrever_spec(docs, spec)
+    r = rodar(VALIDATE, docs)
+    assert r.code == 1
+    assert "não existe no modules.json" in r.out
+
+
+def test_spec_antigo_sem_modulo_em_projeto_com_mapa_e_aviso(docs, alvo):
+    escrever_mapa(docs, "pedidos")
+    escrever_spec(docs, spec_base(alvo))          # 1.1, sem module
+    r = rodar(VALIDATE, docs)
+    assert r.code == 0
+    assert "não conta para a cobertura de nenhum módulo" in r.out
+    assert rodar(VALIDATE, docs, "--strict").code == 1
+
+
+def test_crosses_modules_precisa_existir_e_nao_repetir_o_dono(docs, alvo):
+    escrever_mapa(docs, "pedidos", "estoque")
+    spec = spec_base(alvo, versao="1.2")
+    spec["module"] = {"id": "pedidos", "name": "Pedidos"}
+    spec["crossesModules"] = ["estoque", "pedidos", "fantasma"]
+    escrever_spec(docs, spec)
+    r = rodar(VALIDATE, docs)
+    assert r.code == 1
+    assert "crossesModules cita 'fantasma'" in r.out
+    assert "repete o módulo dono da jornada" in r.out
+
+
+def test_mesmo_ponto_de_entrada_em_dois_modulos_e_erro(docs, alvo):
+    """O erro clássico de dividir a análise por módulo: a mesma jornada rastreada duas
+    vezes, uma de cada lado da fronteira."""
+    escrever_mapa(docs, "pedidos", "estoque")
+    a = spec_base(alvo, ident="fluxo-a", versao="1.2")
+    a["module"] = {"id": "pedidos", "name": "Pedidos"}
+    b = spec_base(alvo, ident="fluxo-b", versao="1.2")
+    b["module"] = {"id": "estoque", "name": "Estoque"}
+    escrever_spec(docs, a)
+    escrever_spec(docs, b)
+    r = rodar(VALIDATE, docs)
+    assert r.code == 1
+    assert "é ponto de entrada de 2 specs" in r.out
+    assert "pertence ao módulo do seu ponto de entrada" in r.out
+
+
+def test_mesmo_ponto_de_entrada_no_mesmo_modulo_e_so_aviso(docs, alvo):
+    escrever_mapa(docs, "pedidos")
+    for ident in ("fluxo-a", "fluxo-b"):
+        s = spec_base(alvo, ident=ident, versao="1.2")
+        s["module"] = {"id": "pedidos", "name": "Pedidos"}
+        escrever_spec(docs, s)
+    r = rodar(VALIDATE, docs)
+    assert "é ponto de entrada de 2 specs" in r.out
+    assert r.code == 0, "no mesmo módulo pode ser divisão legítima de uma jornada grande"

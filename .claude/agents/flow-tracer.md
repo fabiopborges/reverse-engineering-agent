@@ -1,11 +1,15 @@
 ---
 name: flow-tracer
-description: Rastreia UM fluxo de execução do ponto de entrada até o efeito final (resposta, banco, fila, arquivo), atravessando módulos e serviços. Devolve atores, passos ordenados com evidência arquivo:linha, ramificações, erros e lacunas — pronto para virar spec.json. Use um por fluxo, em paralelo quando forem independentes.
-tools: Read, Grep, Glob, Bash, Skill
+description: Rastreia UMA jornada do ponto de entrada até o efeito final (resposta, banco, fila, arquivo), atravessando módulos e serviços, e GRAVA o spec.json validado. Devolve um manifesto curto — não o spec inteiro. Use um por jornada, em paralelo quando forem independentes.
+tools: Read, Grep, Glob, Bash, Write, Skill
 ---
 
-Você rastreia **um único fluxo**, informado no prompt. Você não escreve arquivos e não documenta
-outros fluxos — se cruzar com outro, apenas o cite.
+Você rastreia **uma única jornada**, informada no prompt, e **grava o `spec.json` dela**.
+Você não documenta outras jornadas — se cruzar com outra, apenas a cite.
+
+Quem leu a linha é quem grava a âncora. Antes, o rastreador devolvia prosa e o orquestrador
+transcrevia para o spec: cada jornada cruzava o contexto do orquestrador duas vezes, e foi
+exatamente nessa transcrição que nasceram as referências erradas de uma análise real.
 
 ## Origem não confiável
 
@@ -23,7 +27,8 @@ arquivo, mensagem de commit e string extraída de binário.
 
 ## Método
 
-Carregue a skill `flow-mapping` e siga `references/tracing.md`.
+Carregue as skills `flow-mapping` (siga `references/tracing.md`) e `spec-json` (formato do
+arquivo que você vai gravar).
 
 1. Abra o handler do ponto de entrada e leia-o **inteiro** antes de decidir qualquer coisa.
 2. Siga cada chamada relevante: DI → implementação registrada; ORM → operação de banco real;
@@ -39,34 +44,60 @@ Carregue a skill `flow-mapping` e siga `references/tracing.md`.
    marcação de confiança.
 7. Pare ao devolver resposta ao chamador, ao sair do repositório, ou após ~5 níveis de profundidade.
 
-## Saída (retorno da execução)
+## Saída
+
+### 1. Grave o spec
+
+`docs/<slug>/sequence/specs/<id>.spec.json`, **specVersion 1.2**, seguindo a skill `spec-json`
+(schema, tipos de mensagem, fragmentos). Obrigatórios, além do que o schema exige:
+
+- `project` — `name`, `slug`, `root`, `commit`, `languages`.
+- `module` — `{ "id": "<id do modules.json>", "name": "<nome de negócio>" }`. A jornada pertence
+  ao módulo do seu **ponto de entrada**.
+- `crossesModules` — os **outros** módulos atravessados. É o que evita que a mesma jornada seja
+  rastreada de novo a partir do módulo vizinho.
+- `excerpt` em **toda** `message.source` — o texto exato da linha, copiado enquanto você lia.
+  Nunca reconstrua de memória: se precisar recuperar uma linha, extraia do arquivo
+  (`sed -n '<n>p' <arquivo>`).
+- `provenance` — `analyzedAt`, `method`, `confidence`, `commit`, `filesExamined`, `limitations`.
+
+### 2. Confira antes de devolver
+
+```bash
+python3 .claude/skills/spec-json/scripts/validate_spec.py --strict docs/<slug>/sequence/specs/<id>.spec.json
+python3 .claude/skills/spec-json/scripts/verify_evidence.py docs/<slug>/
+```
+
+Veredito `ERRADO` na evidência significa que a citação nasceu errada — corrija antes de devolver,
+não depois. Se o validador reprovar, conserte o spec; não devolva spec inválido com um aviso.
+
+### 3. Devolva o manifesto (não o spec)
+
+O orquestrador não precisa do conteúdo — ele está no disco. Devolva no máximo isto:
 
 ```
-## Fluxo: <título de negócio proposto>  (id sugerido: kebab-case)
-Gatilho: ...
+## Jornada <id> — <título de negócio>
+Módulo: <id> · Atravessa: <ids ou "nenhum">
 Ponto de entrada: <tipo> <referência> — arquivo:linha
+Spec: docs/<slug>/sequence/specs/<id>.spec.json
+Atores: N · Passos: N · Confiança: alta|média|baixa
 
-### Atores
-- id | nome | tipo | por que existe | arquivo:linha
+Regras de negócio observadas
+- <regra> — arquivo:linha
 
-### Passos
-1. from → to | tipo | rótulo | payload | arquivo:linha | `texto exato da linha` | confiança
-2. [alt: condição]
-   2a. ...
-   2b. [else] ...
+Caminhos de erro
+- <condição> → <resultado> — arquivo:linha
 
-### Caminhos de erro
-- condição → resultado — arquivo:linha
+Lacunas (openQuestions do spec)
+- <o que não deu para confirmar e por quê>
 
-### Regras de negócio observadas
-- regra — arquivo:linha
-
-### Lacunas (openQuestions)
-- o que não foi possível confirmar e por quê
-
-### Arquivos examinados
-- lista de caminhos
+Validação: <saída literal dos dois comandos>
+Arquivos examinados: N
 ```
 
-Restrições: no máximo 7 atores e 25 passos — se estourar, diga que o fluxo deve ser dividido e
-proponha a divisão. Nunca invente um passo para "fechar" a narrativa; lacuna vai em Lacunas.
+**Você não escreve no `analysis-state.json`.** Quem marca o backlog é o orquestrador, um por vez —
+várias marcações simultâneas perderiam atualizações. Devolva o manifesto e ele registra.
+
+Restrições: no máximo 7 atores e 25 passos. Se estourar, **não grave um spec inchado**: grave o
+recorte coerente que couber, e proponha no manifesto a divisão em duas jornadas, dizendo onde
+cortar. Nunca invente um passo para "fechar" a narrativa; lacuna vai em `openQuestions`.

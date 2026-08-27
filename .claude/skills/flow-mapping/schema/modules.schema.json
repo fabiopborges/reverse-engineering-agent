@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local/re-agent/modules.schema.v1.0.json",
+  "title": "Mapa de módulos do projeto analisado",
+  "description": "Decomposição do projeto em módulos, com evidência de onde cada fronteira foi observada. É a chave de organização entre 'projeto' e 'fluxo': todo spec de fluxo aponta para um módulo daqui.",
+  "type": "object",
+  "required": ["schemaVersion", "project", "detection", "modules"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "enum": ["1.0"] },
+    "project": {
+      "type": "object",
+      "required": ["name", "slug", "root"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "slug": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+        "root": { "type": "string", "description": "Caminho analisado. As evidências são relativas a ele." },
+        "commit": { "type": "string" },
+        "languages": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "detection": {
+      "type": "object",
+      "required": ["tool", "method"],
+      "additionalProperties": false,
+      "description": "Como o mapa foi produzido. Separa o que a máquina achou do que o agente confirmou.",
+      "properties": {
+        "tool": { "type": "string", "description": "Ex.: 'discover_modules.py 1.0'." },
+        "method": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["manifest", "import-graph", "directory-layout", "agent-review", "documentation"] }
+        },
+        "detectedAt": { "type": "string", "description": "Data ISO-8601 (YYYY-MM-DD)." },
+        "confirmedBy": { "type": "string", "description": "Quem conferiu abrindo os arquivos. Ex.: 'module-scout'." },
+        "boundaryFound": {
+          "type": "boolean",
+          "description": "false quando nenhuma fronteira de módulo foi detectada (ex.: monólito organizado por camada). Módulo inventado é pior que módulo ausente."
+        },
+        "limitations": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "modules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "paths", "kind", "evidence", "confidence"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "description": "Chave usada por todo o resto: spec.module.id, findings.module, pasta de saída." },
+          "name": { "type": "string", "description": "Nome no vocabulário do negócio, não o do diretório." },
+          "paths": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Diretórios do módulo, relativos a project.root." },
+          "kind": {
+            "enum": [
+              "dotnet-project", "maven-module", "gradle-subproject", "workspace-package",
+              "django-app", "python-package", "go-package", "service", "feature-folder",
+              "layer", "inferido"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["file"],
+              "additionalProperties": false,
+              "properties": {
+                "file": { "type": "string" },
+                "line": { "type": "integer", "minimum": 1 },
+                "excerpt": { "type": "string", "maxLength": 300, "description": "Texto exato da linha, copiado do arquivo — nunca digitado." },
+                "symbol": { "type": "string" },
+                "derivedFrom": { "enum": ["source", "manifest", "inferred", "documentation"] }
+              }
+            }
+          },
+          "dependsOn": { "type": "array", "items": { "type": "string" }, "description": "IDs de outros módulos deste mapa." },
+          "entrypointCount": { "type": "integer", "minimum": 0, "description": "Preenchido na Fase 2, pelo inventário de pontos de entrada." },
+          "journeyCount": { "type": "integer", "minimum": 0 },
+          "criticality": { "enum": ["critical", "high", "medium", "low"] },
+          "confidence": { "enum": ["high", "medium", "low"] },
+          "notes": { "type": "string" }
+        }
+      }
+    },
+    "unassigned": {
+      "type": "array",
+      "description": "Diretórios com código que não pertencem a nenhum módulo — compartilhados, camadas ou não classificados. Deixar de fora em silêncio lê como cobertura.",
+      "items": {
+        "type": "object",
+        "required": ["path", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "openQuestions": { "type": "array", "items": { "type": "string" } }
+  }
+}

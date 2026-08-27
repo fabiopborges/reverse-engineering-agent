@@ -94,6 +94,32 @@ def schema_validate(doc, rep: Report, validator) -> None:
         rep.error(f"schema @ {loc}: {err.message}")
 
 
+_MAPAS: dict[str, dict | None] = {}
+
+
+def mapa_de_modulos(path: pathlib.Path) -> dict | None:
+    """docs/<slug>/.../x.spec.json -> conteúdo de docs/<slug>/modules.json, se existir.
+
+    Sem o mapa não há o que conferir, e o validador se cala. Com ele, `module.id` passa a
+    ser referência verificável como qualquer outra âncora.
+    """
+    partes = path.resolve().parts
+    if "docs" not in partes:
+        return None
+    i = len(partes) - 1 - partes[::-1].index("docs")
+    if i + 1 >= len(partes) - 1:
+        return None
+    raiz = pathlib.Path(*partes[: i + 2])
+    chave = str(raiz)
+    if chave not in _MAPAS:
+        arq = raiz / "modules.json"
+        try:
+            _MAPAS[chave] = json.loads(arq.read_text(encoding="utf-8")) if arq.is_file() else None
+        except (OSError, json.JSONDecodeError):
+            _MAPAS[chave] = None
+    return _MAPAS[chave]
+
+
 def project_slug_from_path(path: pathlib.Path) -> str | None:
     """docs/<slug>/sequence/specs/x.spec.json -> <slug>"""
     parts = path.resolve().parts
@@ -176,16 +202,60 @@ def semantic_validate(doc, rep: Report, atores_do_projeto: dict) -> None:
     if slug_proj and folder and slug_proj != folder:
         rep.error(f"project.slug {slug_proj!r} não corresponde à pasta docs/{folder}/ — mova o arquivo ou corrija o slug")
 
+    # --- módulo (1.2): a jornada precisa dizer a que módulo pertence, e o módulo precisa existir
+    modulo = doc.get("module") or {}
+    mapa = mapa_de_modulos(rep.path)
+    ids_modulos = {m.get("id") for m in (mapa or {}).get("modules", [])}
+    if versao == "1.2" and not modulo:
+        rep.error("specVersion 1.2 exige 'module' — sem ele, a cobertura por módulo não fecha")
+    elif not modulo and ids_modulos:
+        rep.warn("o projeto tem modules.json e este spec não declara 'module' — "
+                 "ele não conta para a cobertura de nenhum módulo")
+    if modulo and ids_modulos and modulo.get("id") not in ids_modulos:
+        rep.error(f"module.id {modulo.get('id')!r} não existe no modules.json do projeto")
+    for atravessado in doc.get("crossesModules") or []:
+        if ids_modulos and atravessado not in ids_modulos:
+            rep.error(f"crossesModules cita {atravessado!r}, ausente do modules.json")
+        if modulo and atravessado == modulo.get("id"):
+            rep.error(f"crossesModules repete o módulo dono da jornada ({atravessado!r}) — "
+                      "'crossesModules' é só para os OUTROS módulos atravessados")
+
     prov = doc.get("provenance") or {}
     if prov.get("confidence") == "low" and not doc.get("openQuestions"):
         rep.warn("confidence 'low' sem 'openQuestions' — registre o que ficou incerto")
 
     # Acumula para o relatório de divergência entre specs do mesmo projeto.
     if folder:
+        ancora = (doc.get("entrypoint") or {}).get("source") or {}
+        if ancora.get("file"):
+            chave = (ancora["file"], ancora.get("line"))
+            ENTRYPOINTS_DO_PROJETO.setdefault(folder, {}).setdefault(chave, []).append(
+                (rep.path.name, (modulo or {}).get("id")))
         reg = atores_do_projeto.setdefault(folder, {})
         for a in (doc.get("actors") or []):
             if isinstance(a, dict) and a.get("id"):
                 reg.setdefault(a["id"], {}).setdefault(a.get("name", ""), []).append(rep.path.name)
+
+
+ENTRYPOINTS_DO_PROJETO: dict[str, dict] = {}
+
+
+def relatar_pontos_de_entrada_repetidos() -> list[str]:
+    """Dois specs partindo do mesmo ponto de entrada quase sempre são o mesmo fluxo rastreado
+    duas vezes — o erro clássico de dividir a análise por módulo. Em módulos diferentes, é erro
+    de propriedade: a jornada pertence ao módulo do seu ponto de entrada."""
+    linhas: list[str] = []
+    for slug, registro in sorted(ENTRYPOINTS_DO_PROJETO.items()):
+        for (arquivo, linha), ocorrencias in sorted(registro.items(), key=lambda kv: str(kv[0])):
+            if len(ocorrencias) < 2:
+                continue
+            quais = ", ".join(f"{nome}" + (f" [{mod}]" if mod else "") for nome, mod in ocorrencias)
+            modulos = {mod for _, mod in ocorrencias if mod}
+            grave = "ERRO " if len(modulos) > 1 else "AVISO"
+            linhas.append(f"  {grave} [{slug}] {arquivo}:{linha} é ponto de entrada de {len(ocorrencias)} "
+                          f"specs: {quais}" + (" — a jornada pertence ao módulo do seu ponto de entrada"
+                                               if len(modulos) > 1 else ""))
+    return linhas
 
 
 def relatar_divergencia_de_atores(atores_do_projeto: dict) -> list[str]:
@@ -254,9 +324,12 @@ def main() -> int:
             failed += 1
 
     divergencias = relatar_divergencia_de_atores(atores_do_projeto)
-    if divergencias:
+    repetidos = relatar_pontos_de_entrada_repetidos()
+    if divergencias or repetidos:
         print("\n### consistência entre specs do mesmo projeto")
-        print("\n".join(divergencias))
+        print("\n".join(divergencias + repetidos))
+    if any(l.strip().startswith("ERRO") for l in repetidos):
+        failed += 1
 
     print(f"\n{len(files)} spec(s) verificado(s), {failed} com falha.")
     return 1 if failed else 0

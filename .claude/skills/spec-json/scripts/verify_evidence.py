@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
-"""Verifica a evidência de specs de fluxo E de achados de segurança contra o código analisado.
+"""Verifica a evidência do que o agente produz contra o código analisado.
 
 A promessa do agente é "evidência acima de plausibilidade: cada afirmação carrega
-arquivo:linha". Este script é o que torna essa promessa verificável em vez de
-aspiracional. Faz duas conferências independentes:
+arquivo:linha". Este script é o que torna essa promessa verificável em vez de aspiracional.
+
+Cobre os três contratos do repositório: specs de fluxo (`message.source`), achados de
+segurança (`evidence[]`), o mapa de módulos (`modules[].evidence[]`) e o inventário de pontos
+de entrada (`entrypoints[].source`) — fronteira de módulo ou rota sem âncora conferível é palpite
+com aparência de manifesto.
+
+Faz duas conferências independentes:
 
   A) ÂNCORA (exige `excerpt`, obrigatório a partir do specVersion 1.1)
      Compara o trecho gravado no momento da análise com a linha citada hoje:
@@ -100,10 +106,10 @@ def varrer_segredos(raizes: list[pathlib.Path]) -> list[str]:
 def iter_sources(node, caminho="", dentro_de_mensagem=False):
     """Produz (source, jsonpath, é_de_mensagem) por toda a árvore.
 
-    Cobre os dois contratos do repositório: os specs de fluxo, onde a evidência
-    vive em `source`, e os achados de segurança, onde ela vive também em listas
-    `evidence`. Um achado de segurança sem âncora verificável é tão inútil
-    quanto um passo de fluxo sem ela.
+    Cobre os contratos do repositório: os specs de fluxo, onde a evidência vive em
+    `source`, e os achados de segurança e o mapa de módulos, onde ela vive em listas
+    `evidence`. Um achado de segurança sem âncora verificável é tão inútil quanto um
+    passo de fluxo sem ela.
     """
     if isinstance(node, dict):
         eh_msg = dentro_de_mensagem or ("from" in node and "to" in node and "label" in node)
@@ -269,6 +275,8 @@ def main() -> int:
         if r.is_dir():
             specs.extend(sorted(r.rglob("*.spec.json")))
             specs.extend(sorted(r.rglob("findings.json")))
+            specs.extend(sorted(r.rglob("modules.json")))
+            specs.extend(sorted(r.rglob("entrypoints/*.json")))
             specs.extend(sorted(r.rglob("*.findings.json")))
         else:
             specs.append(r)

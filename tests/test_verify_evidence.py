@@ -164,3 +164,22 @@ def test_findings_de_seguranca_tambem_sao_verificados(docs, alvo):
     assert r.code == 1
     assert "findings.json" in r.out and "ERRADO" in r.out
 
+
+def test_mapa_de_modulos_tambem_e_verificado(docs, alvo, tmp_path):
+    """A fronteira de módulo é afirmação como qualquer outra: se a âncora não bate com
+    o manifesto, ela não vale mais que um palpite bem formatado."""
+    mapa = {
+        "schemaVersion": "1.0",
+        "project": {"name": "Projeto Alvo", "slug": "projeto-alvo", "root": str(alvo)},
+        "detection": {"tool": "manual", "method": ["manifest"], "boundaryFound": True},
+        "modules": [{
+            "id": "pedidos", "name": "Pedidos", "paths": ["app"], "kind": "django-app",
+            "confidence": "high",
+            "evidence": [{"file": "app/views.py", "line": 5, "excerpt": "linha inventada"}],
+        }],
+    }
+    (docs / "projeto-alvo").mkdir(parents=True, exist_ok=True)
+    (docs / "projeto-alvo" / "modules.json").write_text(json.dumps(mapa, ensure_ascii=False), encoding="utf-8")
+    r = rodar(VERIFY, docs)
+    assert r.code == 1
+    assert "modules.json" in r.out and "ERRADO" in r.out
