@@ -37,6 +37,13 @@ else
 fi
 
 secao "4/7 Achados de segurança: schema, códigos ASVS e coerência de categoria"
+# Fragmentos primeiro: um parts/*.json quebrado só apareceria na próxima fusão, e o erro
+# apontaria para o documento fundido em vez de para o analista que o produziu.
+mapfile -t fragmentos < <(find "${1:-docs}" -path "*/security/parts/*.json" 2>/dev/null)
+for f in "${fragmentos[@]}"; do
+  [ -f "$f" ] || continue
+  verifica python3 $SEC/security_report.py "$f" --validar-apenas --parte
+done
 mapfile -t achados < <(find "${1:-docs}" -name "findings.json" -o -name "*.findings.json" 2>/dev/null)
 achados+=(.claude/skills/security-posture/references/example.findings.json)
 encontrados=0

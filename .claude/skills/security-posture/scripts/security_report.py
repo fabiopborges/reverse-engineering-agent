@@ -36,14 +36,32 @@ ROTULO_KIND = {"remediation": "Correção Direta no Código", "perimeter": "Miti
                "detection": "Observabilidade e Detecção", "process": "Mudança de Processo"}
 
 
+def mapa_de_modulos(findings_path: pathlib.Path) -> dict:
+    """docs/<slug>/security/findings.json -> módulos declarados em docs/<slug>/modules.json.
+
+    O mapa é o denominador da avaliação: sem ele dá para contar achados, não dá para dizer
+    quanto do sistema foi olhado.
+    """
+    for base in (findings_path.resolve().parent, findings_path.resolve().parent.parent):
+        arq = base / "modules.json"
+        if arq.is_file():
+            try:
+                doc = json.loads(arq.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                return {}
+            return {m["id"]: m for m in doc.get("modules", []) if m.get("id")}
+    return {}
+
+
 def _mm(texto: str) -> str:
     """Escapa o que quebra rótulo de nó Mermaid."""
     return (texto or "").replace('"', "'").replace("\n", " ").replace("[", "(").replace("]", ")")
 
 
 class ReportGenerator:
-    def __init__(self, doc: dict, catalogo: Catalogo | None = None):
+    def __init__(self, doc: dict, catalogo: Catalogo | None = None, modulos: dict | None = None):
         self.doc = doc
+        self.modulos = modulos or {}
         self.cat = catalogo or Catalogo()
         self.findings = doc.get("findings", [])
         self.target = doc.get("target", {})
@@ -88,6 +106,31 @@ class ReportGenerator:
             return "Média", f"ativos de sensibilidade média a alta, exposição {exposicao}"
         return "Baixa", f"ativos de baixa sensibilidade, exposição {exposicao}"
 
+    def cobertura_por_modulo(self) -> dict:
+        """Avaliado, avaliado sem achado e não avaliado são três estados distintos.
+
+        Um relatório que só mostra onde achou falha faz o resto do sistema parecer limpo.
+        """
+        avaliados = list(self.prov.get("modulesAssessed") or [])
+        nao = {n["id"]: n.get("reason", "sem motivo declarado")
+               for n in (self.prov.get("modulesNotAssessed") or [])}
+        com_achado: dict[str, list] = {}
+        for f in self.findings:
+            if f.get("module"):
+                com_achado.setdefault(f["module"], []).append(f)
+        # Módulo com achado foi avaliado, mesmo que ninguém tenha listado.
+        for mid in com_achado:
+            if mid not in avaliados:
+                avaliados.append(mid)
+        universo = list(self.modulos) or sorted(set(avaliados) | set(nao))
+        # Avaliação que não registrou módulo nenhum não avaliou zero módulos: ela não
+        # registrou. Dizer "0 de 12 avaliados" seria afirmar o que não se sabe — o mesmo
+        # defeito que o resto do repositório existe para evitar.
+        declarada = bool(avaliados or nao)
+        return {"universo": universo, "avaliados": sorted(set(avaliados)),
+                "nao_avaliados": nao, "com_achado": com_achado, "declarada": declarada,
+                "sem_modulo": [f for f in self.findings if not f.get("module")]}
+
     def por_categoria(self) -> dict:
         grupos: dict = {}
         for f in self.findings:
@@ -117,9 +160,24 @@ class ReportGenerator:
                 + (f" · desconto acumulado **{desconto:.0f}** — a nota saturou no piso" if saturou else "") + " |",
                 f"| **Criticidade do Alvo** | **{crit}** — {justificativa} |",
                 f"| **Achados** | {len(self.findings)} — {linha_sev or 'nenhum'} |"]
+        cob = self.cobertura_por_modulo()
+        if cob["universo"] and cob["declarada"]:
+            dentro = [m for m in cob["avaliados"] if m in cob["universo"]]
+            out.append(f"| **Cobertura por módulo** | **{len(dentro)} de {len(cob['universo'])}** "
+                       f"avaliados · {len(cob['com_achado'])} com achado · "
+                       f"{len(cob['universo']) - len(dentro)} não avaliados |")
+        elif cob["universo"]:
+            out.append(f"| **Cobertura por módulo** | **não declarada** — o projeto tem "
+                       f"{len(cob['universo'])} módulo(s) mapeados e esta avaliação "
+                       f"(findingsVersion {self.doc.get('findingsVersion', '?')}) não registrou "
+                       "a qual módulo cada achado pertence |")
         if self.supply:
             n = len(self.supply.get("advisories", []))
-            out.append(f"| **Cadeia de suprimentos** | {self.supply.get('dependencies', 0)} dependências · {n} aviso(s) conhecido(s) |")
+            nao = len(self.supply.get("notAssessable", []))
+            # "0 avisos" com 30 dependências sem versão fixada lê como cadeia limpa.
+            extra = f" · {nao} sem versão fixada (não avaliáveis)" if nao else ""
+            out.append(f"| **Cadeia de suprimentos** | {self.supply.get('dependencies', 0)} dependências · "
+                       f"{n} aviso(s) conhecido(s){extra} |")
         out += [f"| **Catálogo normativo** | {self.cat.versao} · ASVS {self.cat.meta.get('asvsRelease','?')} · OWASP {self.cat.meta.get('owaspRelease','?')} |", ""]
 
         resumo = self.target.get("description", "").strip()
@@ -227,6 +285,30 @@ class ReportGenerator:
         if not self.findings:
             return "\n".join(out + ["Nenhum achado registrado.", ""])
 
+        cob = self.cobertura_por_modulo()
+        if cob["universo"] and cob["declarada"]:
+            out += ["### Achados por módulo", "",
+                    "| Módulo | Crítica | Alta | Média | Baixa | Total | Situação |",
+                    "|---|:---:|:---:|:---:|:---:|:---:|---|"]
+            for mid in cob["universo"]:
+                itens = cob["com_achado"].get(mid, [])
+                cont = {s: sum(1 for f in itens if f.get("severity") == s)
+                        for s in ("critical", "high", "medium", "low")}
+                if mid in cob["nao_avaliados"]:
+                    situacao = f"**não avaliado** — {cob['nao_avaliados'][mid]}"
+                elif not itens:
+                    situacao = "avaliado, nenhum achado"
+                else:
+                    situacao = "avaliado"
+                nome = (self.modulos.get(mid) or {}).get("name", mid)
+                out.append(f"| {nome} (`{mid}`) | {cont['critical'] or '—'} | {cont['high'] or '—'} | "
+                           f"{cont['medium'] or '—'} | {cont['low'] or '—'} | {len(itens) or '—'} | {situacao} |")
+            if cob["sem_modulo"]:
+                out.append(f"| _sem módulo declarado_ | | | | | {len(cob['sem_modulo'])} | "
+                           "não contam para a cobertura de módulo nenhum |")
+            out += ["", "Módulo **avaliado sem achado** e módulo **não avaliado** são coisas "
+                    "diferentes, e a diferença é o que separa uma avaliação de uma amostra.", ""]
+
         for categoria, itens in self.por_categoria().items():
             out += [f"### {self.cat.nome_owasp(categoria)}", ""]
             for f in itens:
@@ -269,6 +351,10 @@ class ReportGenerator:
                 if f.get("notes"):
                     out += [f"> {f['notes']}", ""]
 
+        if self.supply and self.supply.get("notAssessable") and not self.supply.get("advisories"):
+            out += ["", f"**{len(self.supply['notAssessable'])} dependência(s) sem versão fixada** — "
+                    "a faixa não permite afirmar nada sobre vulnerabilidade conhecida. Ausência de "
+                    "aviso aqui é ausência de resposta, não ausência de risco.", ""]
         if self.supply and self.supply.get("advisories"):
             out += [f"### {self.cat.nome_owasp('A03:2025')} — dependências", "",
                     f"Base consultada: {self.supply.get('database','?')}. "
@@ -325,6 +411,19 @@ class ReportGenerator:
                f"- **Arquivos examinados:** {len(self.prov.get('filesExamined', []))}"]
         if self.prov.get("limitations"):
             out += ["", "**Limitações:**", ""] + [f"- {l}" for l in self.prov["limitations"]]
+        cob = self.cobertura_por_modulo()
+        if cob["universo"] and not cob["declarada"]:
+            out += ["", f"- **Cobertura por módulo:** não registrada. O projeto tem "
+                    f"{len(cob['universo'])} módulo(s) em `modules.json`, mas esta avaliação não "
+                    "amarrou os achados a eles — não é possível dizer quanto do sistema foi olhado. "
+                    "Reavaliar em `findingsVersion` 1.1 resolve."]
+        faltantes = [m for m in cob["universo"] if m not in cob["avaliados"]] if cob["declarada"] else []
+        if faltantes:
+            out += ["", f"**Módulos não avaliados ({len(faltantes)} de {len(cob['universo'])}):**", ""]
+            for mid in faltantes:
+                nome = (self.modulos.get(mid) or {}).get("name", mid)
+                motivo = cob["nao_avaliados"].get(mid, "não declarado — a rodada terminou sem passar por ele")
+                out.append(f"- **{nome}** (`{mid}`) — {motivo}")
         if self.prov.get("notAssessed"):
             out += ["", "**Não avaliado nesta rodada:**", ""] + [f"- {n}" for n in self.prov["notAssessed"]]
         out += ["", "Cobertura parcial não é cobertura total: o score reflete apenas o que foi examinado.", ""]
@@ -344,11 +443,21 @@ class ReportGenerator:
         return "\n".join(cab) + "\n---\n\n".join(partes)
 
 
-def validar(doc: dict, cat: Catalogo) -> list[str]:
+def validar(doc: dict, cat: Catalogo, modulos: dict | None = None,
+            parte: bool = False) -> list[str]:
+    """`parte=True` valida um FRAGMENTO: o mesmo schema, sem exigir os campos que só o
+    documento fundido tem (alvo, recomendações, procedência da rodada).
+
+    Existe para que cada analista confira o próprio trabalho antes de devolver. Sem isso,
+    um código ASVS inexistente só apareceria na fusão, sem dizer de quem era o fragmento.
+    """
     problemas = []
+    modulos = modulos or {}
     try:
         import jsonschema
         esquema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+        if parte:
+            esquema = dict(esquema, required=[])
         for err in sorted(jsonschema.Draft202012Validator(esquema).iter_errors(doc), key=lambda e: list(e.path)):
             loc = "/".join(str(p) for p in err.path) or "(raiz)"
             problemas.append(f"schema @ {loc}: {err.message}")
@@ -358,6 +467,28 @@ def validar(doc: dict, cat: Catalogo) -> list[str]:
     ids = [f.get("id") for f in doc.get("findings", [])]
     for dup in {i for i in ids if ids.count(i) > 1}:
         problemas.append(f"id de achado duplicado: {dup}")
+
+    if modulos:
+        # Módulo inexistente manda quem corrige procurar no lugar errado — mesmo dano de
+        # uma âncora errada, e por isso é erro, não aviso.
+        for f in doc.get("findings", []):
+            if f.get("module") and f["module"] not in modulos:
+                problemas.append(f"achado {f.get('id')}: módulo {f['module']!r} não existe no modules.json")
+        prov = doc.get("provenance", {})
+        for mid in prov.get("modulesAssessed", []):
+            if mid not in modulos:
+                problemas.append(f"provenance.modulesAssessed cita {mid!r}, ausente do modules.json")
+        for n in prov.get("modulesNotAssessed", []):
+            if n.get("id") not in modulos:
+                problemas.append(f"provenance.modulesNotAssessed cita {n.get('id')!r}, ausente do modules.json")
+        declarados = set(prov.get("modulesAssessed", [])) | {n.get("id") for n in prov.get("modulesNotAssessed", [])}
+        declarados |= {f["module"] for f in doc.get("findings", []) if f.get("module")}
+        faltando = sorted(set(modulos) - declarados)
+        if faltando and doc.get("findingsVersion") == "1.1":
+            problemas.append(
+                f"{len(faltando)} módulo(s) sem situação declarada ({', '.join(faltando[:6])}"
+                + (", ..." if len(faltando) > 6 else "")
+                + ") — cada módulo precisa estar em modulesAssessed ou em modulesNotAssessed com motivo")
     return problemas
 
 
@@ -367,6 +498,8 @@ def main() -> int:
     ap.add_argument("-o", "--saida", help="arquivo de saída (padrão: stdout)")
     ap.add_argument("--catalogo", help="catálogo ASVS alternativo")
     ap.add_argument("--validar-apenas", action="store_true")
+    ap.add_argument("--parte", action="store_true",
+                    help="valida um fragmento (parts/*.json), sem exigir os campos do documento fundido")
     args = ap.parse_args()
 
     try:
@@ -376,19 +509,29 @@ def main() -> int:
         return 1
 
     cat = Catalogo(args.catalogo)
-    problemas = validar(doc, cat)
+    modulos = mapa_de_modulos(pathlib.Path(args.findings))
+    problemas = validar(doc, cat, modulos, parte=args.parte)
     if problemas:
         print(f"[ERRO] {args.findings}", file=sys.stderr)
         for p in problemas:
             print(f"  {p}", file=sys.stderr)
         print(f"\n{len(problemas)} problema(s) — relatório não gerado.", file=sys.stderr)
         return 1
+    if args.parte and not args.validar_apenas:
+        print("--parte só faz sentido com --validar-apenas: fragmento não vira relatório",
+              file=sys.stderr)
+        return 1
     if args.validar_apenas:
+        extra = ""
+        if modulos:
+            cob = ReportGenerator(doc, cat, modulos).cobertura_por_modulo()
+            dentro = [m for m in cob["avaliados"] if m in cob["universo"]]
+            extra = f", {len(dentro)} de {len(cob['universo'])} módulo(s) avaliado(s)"
         print(f"[OK] {args.findings}: {len(doc.get('findings', []))} achado(s), "
-              f"{len(doc.get('recommendations', []))} recomendação(ões).")
+              f"{len(doc.get('recommendations', []))} recomendação(ões){extra}.")
         return 0
 
-    texto = ReportGenerator(doc, cat).render()
+    texto = ReportGenerator(doc, cat, modulos).render()
     if args.saida:
         pathlib.Path(args.saida).write_text(texto, encoding="utf-8")
         print(f"relatório gravado em {args.saida} ({len(texto.splitlines())} linhas)")

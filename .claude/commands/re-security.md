@@ -5,9 +5,19 @@ argument-hint: <caminho do projeto ou binário> [--projeto <slug>] [--online]
 
 Avalie a postura de segurança de: $ARGUMENTS
 
-Carregue a skill `security-posture`. Delegue o rastreamento ao subagente `security-analyst` —
-um por domínio quando o alvo for grande (autenticação e sessão · autorização e acesso a dado ·
-injeção e validação de entrada · criptografia e segredos · configuração e exposição).
+Carregue a skill `security-posture`. Delegue ao subagente `security-analyst`, em paralelo:
+
+- **Havendo `docs/<slug>/modules.json`: um analista por módulo**, em ondas de 6 a 8. É o que
+  permite dizer "N de M módulos avaliados" em vez de "33 achados" sem denominador. Cada analista
+  cobre os cinco domínios dentro do seu módulo — **inclusive injeção e validação de entrada**,
+  que é o domínio que mais escapa quando a divisão é por domínio e o orçamento acaba.
+- **Sem mapa de módulos: um por domínio** (autenticação e sessão · autorização e acesso a dado ·
+  injeção e validação de entrada · criptografia e segredos · configuração e exposição).
+
+Cada analista grava seu próprio fragmento em `security/parts/<escopo>.json` e prefixa os ids com o
+escopo. **Você** escreve `parts/base.json` com `project` e `target` antes de disparar a onda: dois
+analistas descrevendo o alvo com palavras diferentes travariam a fusão. A fusão é determinística e
+é sua, não deles.
 
 **Limite de escopo:** identificar, evidenciar e recomendar correção. Nada de prova de conceito
 armada ou instrução de exploração.
@@ -28,7 +38,13 @@ Ordem:
 4. **Binário sem fonte:** acione `binary-analyst` primeiro. A evidência aponta para o artefato
    descompilado em disco (`decompiled/x.c:57`, `derivedFrom: "decompiled"`), nunca para endereço
    de memória — assim ela continua verificável.
-5. **Achados** em `docs/<slug>/security/findings.json`, conforme o schema.
+5. **Funda os fragmentos** (determinístico — não junte JSON à mão):
+   ```bash
+   python3 .claude/skills/security-posture/scripts/merge_findings.py \
+           docs/<slug>/security/parts/ -o docs/<slug>/security/findings.json
+   ```
+   Ele recusa id repetido entre analistas, alvo divergente e fragmentos de rodadas diferentes
+   (`commit` ou `catalogVersion` que não batem), e valida o documento fundido antes de gravar.
 6. **Valide, verifique, gere:**
    ```bash
    S=.claude/skills/security-posture/scripts
@@ -39,7 +55,10 @@ Ordem:
    ```
 
 Regras: não modifique o alvo; não o execute; toda afirmação com `arquivo:linha` e `excerpt`;
-nenhum segredo transcrito; o que não foi avaliado vai em `provenance.notAssessed`.
+nenhum segredo transcrito; o que não foi avaliado vai em `provenance.notAssessed`, e **todo módulo
+fica em `modulesAssessed` ou em `modulesNotAssessed` com motivo** — nenhum módulo pode simplesmente
+não aparecer.
 
-Ao terminar, reporte a saída literal das três etapas e o score obtido — e diga em voz alta se o
+Ao terminar, reporte a saída literal das etapas, o score obtido e a **cobertura por módulo**
+(quantos de quantos foram avaliados, quantos ficaram de fora e por quê) — e diga em voz alta se o
 catálogo ASVS ainda está com `idsVerified: false`.

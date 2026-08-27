@@ -330,10 +330,14 @@ def main() -> int:
     print("\nAusência de aviso não é ausência de risco: a base local é semente, não feed.")
 
     if args.json:
+        # Dentro de supplyChain, e não num campo com underscore ao lado: o schema de achados
+        # recusa propriedade não declarada, então a saída deste script precisava ser editada à
+        # mão antes de virar fragmento — e o que se edita à mão é o que se perde.
         saida = {"supplyChain": {
             "manifests": manifestos, "dependencies": len(deps), "database": origem,
             "advisories": avisos,
-        }, "_naoAvaliaveis": sorted({d["package"] for d in nao_avaliaveis})}
+            "notAssessable": sorted({d["package"] for d in nao_avaliaveis}),
+        }}
         pathlib.Path(args.json).write_text(json.dumps(saida, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         print(f"\nJSON gravado em {args.json}")
     return 0

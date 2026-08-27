@@ -54,3 +54,30 @@ def test_supply_chain_e_offline_por_padrao(tmp_path):
     assert r.code == 0, r
     assert "manifestos: 1" in r.out and "dependências: 1" in r.out
     assert "a base local é semente, não feed" in r.out, "o limite declarado não pode sumir da saída"
+
+
+def test_saida_json_do_supply_chain_e_fragmento_valido(tmp_path):
+    """Os dois scripts precisam compor: a saída do inventário de dependências entra
+    direto como fragmento de achados. Enquanto ela carregava um campo fora do schema,
+    alguém tinha de editá-la à mão — e o que se edita à mão é o que se perde."""
+    (tmp_path / "requirements.txt").write_text("django>=4.2\njsonschema==4.20.0\n", encoding="utf-8")
+    destino = tmp_path / "supply.json"
+    assert rodar(SUPPLY, tmp_path, "--json", destino).code == 0
+    doc = json.loads(destino.read_text(encoding="utf-8"))
+    assert doc["supplyChain"]["notAssessable"] == ["django"], "versão em faixa não é avaliável"
+    r = rodar(REPORT, destino, "--validar-apenas", "--parte")
+    assert r.code == 0, r
+
+
+def test_relatorio_nao_deixa_dependencia_sem_versao_parecer_limpa(tmp_path):
+    doc = json.loads(EXEMPLO.read_text(encoding="utf-8"))
+    doc["supplyChain"] = {"manifests": ["requirements.txt"], "dependencies": 30,
+                          "database": "semente local", "advisories": [],
+                          "notAssessable": ["django", "celery"]}
+    alvo = tmp_path / "findings.json"
+    alvo.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    saida = tmp_path / "rel.md"
+    assert rodar(REPORT, alvo, "-o", saida).code == 0
+    texto = saida.read_text(encoding="utf-8")
+    assert "2 sem versão fixada (não avaliáveis)" in texto
+    assert "ausência de resposta, não ausência de risco" in texto

@@ -15,7 +15,11 @@
   "additionalProperties": false,
   "properties": {
     "findingsVersion": {
-      "const": "1.0"
+      "enum": [
+        "1.0",
+        "1.1"
+      ],
+      "description": "1.1 acrescenta `finding.module` e a cobertura por módulo em provenance. Em 1.0 a avaliação não sabe dizer 'N de M módulos avaliados'."
     },
     "project": {
       "type": "object",
@@ -302,6 +306,13 @@
               }
             }
           }
+        },
+        "notAssessable": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Dependências sem versão fixada no manifesto: a faixa não permite afirmar nada sobre vulnerabilidade conhecida. Não é 'sem problema' — é ausência de resposta, e por si só um achado (ASVS V15.2.1)."
         }
       }
     },
@@ -358,6 +369,35 @@
             "type": "string"
           },
           "description": "O que ficou fora do escopo. Cobertura parcial é sempre declarada."
+        },
+        "modulesAssessed": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "description": "Módulos efetivamente varridos nesta rodada — inclusive os que não geraram achado. Módulo sem achado avaliado e módulo não avaliado são coisas diferentes."
+        },
+        "modulesNotAssessed": {
+          "type": "array",
+          "description": "Módulos deixados de fora, com motivo. Exclusão silenciosa lê como cobertura.",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "reason"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     },
@@ -496,6 +536,11 @@
           "description": "Categoria OWASP Top 10 do catálogo (ex.: A05:2025).",
           "type": "string",
           "pattern": "^A[0-9]{2}:20[0-9]{2}$"
+        },
+        "module": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "description": "Módulo do modules.json onde a falha está. Sem isso não há como dizer quais módulos foram avaliados e quais não foram — e um relatório que não declara o denominador lê como avaliação completa."
         },
         "asvs": {
           "type": "array",

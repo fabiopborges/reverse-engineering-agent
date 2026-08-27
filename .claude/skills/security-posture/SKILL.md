@@ -73,7 +73,16 @@ python3 $S/supply_chain.py <raiz-do-alvo> --json /tmp/supply.json
 python3 $S/asvs_rules.py --owasp A05:2025
 python3 $S/asvs_rules.py --nivel 1
 
-# 3. escrever docs/<slug>/security/findings.json  (schema/findings.schema.json)
+# 3. escrever os achados (schema/findings.schema.json)
+#    - alvo pequeno: docs/<slug>/security/findings.json direto
+#    - vários analistas em paralelo (um por módulo): cada um grava seu FRAGMENTO em
+#      docs/<slug>/security/parts/<escopo>.json, com ids prefixados pelo escopo
+
+# 3b. cada analista confere o próprio fragmento (parcial: sem os campos do fundido)
+python3 $S/security_report.py docs/<slug>/security/parts/<escopo>.json --validar-apenas --parte
+
+# 3c. fusão determinística — nunca junte JSON à mão
+python3 $S/merge_findings.py docs/<slug>/security/parts/ -o docs/<slug>/security/findings.json
 
 # 4. validar: schema + códigos ASVS existentes + coerência categoria×requisito
 python3 $S/security_report.py docs/<slug>/security/findings.json --validar-apenas
@@ -88,6 +97,25 @@ python3 $S/security_report.py docs/<slug>/security/findings.json \
 
 Achado com `ERRADO` na verificação de evidência **não entra no relatório**. Achado com código ASVS
 inexistente **não entra no relatório**. As duas coisas são erro de execução, não aviso.
+
+## Módulo é o denominador
+
+"33 achados" não diz quanto do sistema foi olhado. Havendo `docs/<slug>/modules.json`, a avaliação
+distingue **três** situações, e a terceira é a que some quando ninguém a declara:
+
+| Situação | Como fica registrada |
+|---|---|
+| avaliado, com achado | `finding.module` |
+| avaliado, **sem** achado | `provenance.modulesAssessed` |
+| **não avaliado** | `provenance.modulesNotAssessed` com motivo |
+
+Em `findingsVersion: "1.1"` o validador reprova módulo sem situação declarada e módulo que não
+existe no mapa. O relatório passa a trazer "N de M módulos avaliados" no painel, uma tabela de
+achados por módulo e a lista dos não avaliados no escopo.
+
+Um analista por módulo também é a defesa contra a lacuna mais comum da divisão por domínio: quando
+o orçamento acaba, o domínio que costuma ficar sem varredura é **injeção e validação de entrada**.
+Dividindo por módulo, cada analista cobre os cinco domínios dentro do seu escopo.
 
 ## Regras de conteúdo
 

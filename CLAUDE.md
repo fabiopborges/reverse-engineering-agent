@@ -15,7 +15,7 @@ Copie `.claude/` para dentro do repositório a ser analisado (ou aponte o Claude
 | `/re-analyze` | análise completa: reconhecimento → módulos → pontos de entrada → fluxos → specs + docs |
 | `/re-flow <fluxo>` | mapeia uma jornada específica |
 | `/re-binary <artefato>` | triagem estática de binário |
-| `/re-security` | avalia postura de segurança → `security-posture-report.md` (OWASP + ASVS) |
+| `/re-security` | avalia postura de segurança, um analista por módulo → `security-posture-report.md` |
 | `/re-validate` | valida specs, regenera diagramas, confere a documentação |
 
 ## Arquitetura
@@ -43,7 +43,10 @@ alguém consegue conferir**. Daí três decisões de projeto:
    e isso é informação, não inconsistência.
 2. **Evidência bloqueante, não decorativa.** Achado grava o texto exato da linha citada;
    `verify_evidence.py` confronta com o código. Achado que não se verifica não entra no relatório.
-3. **Referência normativa conferida.** Código ASVS inexistente, ou incoerente com a categoria
+3. **Denominador declarado.** Com `modules.json`, o relatório diz "N de M módulos avaliados" e
+   distingue *avaliado sem achado* de *não avaliado* — a segunda some quando ninguém a declara, e
+   é ela que faz o resto do sistema parecer limpo. Módulo sem situação declarada falha a geração.
+4. **Referência normativa conferida.** Código ASVS inexistente, ou incoerente com a categoria
    OWASP declarada, falha a geração — citar requisito errado manda quem corrige procurar a
    exigência errada.
 
@@ -74,7 +77,8 @@ docs/
       binarios.md                        inventário de compilados (quando houver)
       specs/<id>.spec.json               fluxo estruturado e validável
     security/
-      findings.json                      achados com evidência e mapeamento ASVS/OWASP
+      parts/<escopo>.json                fragmentos paralelos (um por módulo ou domínio)
+      findings.json                      achados fundidos, com evidência e mapeamento ASVS/OWASP
       security-posture-report.md         relatório gerado (5 seções obrigatórias)
 ```
 
@@ -107,6 +111,8 @@ python3 $S/index_projects.py [--check]                     # regenera catálogo 
 SEC=.claude/skills/security-posture/scripts
 python3 $SEC/supply_chain.py <alvo> [--online]             # manifestos → vulnerabilidades
 python3 $SEC/asvs_rules.py --owasp A05:2025                # consultar o requisito certo
+python3 $SEC/merge_findings.py <parts/> -o <findings>       # funde fragmentos paralelos
+python3 $SEC/security_report.py <parte> --validar-apenas --parte   # confere um fragmento
 python3 $SEC/security_report.py <findings> -o <relatório>  # gera as 5 seções
 python3 .claude/skills/binary-triage/scripts/triage.py <artefato>   # Windows/Linux/macOS
 bash    .claude/skills/binary-triage/scripts/triage.sh <artefato>   # Unix, usa file/readelf/nm
