@@ -25,7 +25,8 @@ Ao enviar uma contribuição, você declara que leu e aceita integralmente o CLA
 ```bash
 git clone https://github.com/fabiopborges/reverse-engineering-agent.git
 cd reverse-engineering-agent
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+./test.sh           # testes das ferramentas — precisa passar
 ./check.sh          # sem docs/ locais, ele apenas não encontra specs — é o esperado
 ```
 
@@ -43,7 +44,11 @@ Requisito: Python 3.8+ e `jsonschema`. **Não existe modo degradado**: o validad
 | `check_docs.py` | diagrama × spec, pareamento spec↔doc, seções obrigatórias e links |
 | `index_projects.py --check` | índices em dia |
 
-**Nenhum Pull Request é incorporado com `./check.sh` falhando.** Se a sua mudança faz uma etapa falhar de propósito (porque a regra mudou), explique no corpo do PR por que o comportamento novo é o correto.
+`./test.sh` é o gate irmão: `check.sh` confere uma **análise**, `test.sh` confere as **ferramentas**
+que fazem essa conferência. O CI roda `test.sh` a cada PR (as análises ficam locais, então não há
+`docs/` para o `check.sh` conferir lá).
+
+**Nenhum Pull Request é incorporado com `./check.sh` ou `./test.sh` falhando.** Se a sua mudança faz uma etapa falhar de propósito (porque a regra mudou), explique no corpo do PR por que o comportamento novo é o correto.
 
 ### Regras que valem para o comportamento do agente
 
@@ -66,12 +71,20 @@ documentação. Quem mexe em qualquer um deles assume três obrigações:
 
 ### Mudanças nos scripts
 
-O projeto **ainda não tem suíte de testes automatizados** — é o item 1 do backlog e a lacuna mais séria que ele tem. Enquanto ela não existe, toda contribuição que altere um script precisa demonstrar no corpo do PR:
+Toda contribuição que altere um script vem com teste em `tests/`, no mesmo padrão dos existentes:
+**degradar uma coisa de cada vez** a partir do spec base válido e afirmar o veredito. Um teste que
+falha precisa dizer qual regra parou de valer.
 
-- o **teste negativo**: o comando que faz a nova verificação falhar, com a saída obtida;
-- o **teste positivo**: o mesmo comando passando depois da correção.
+- Os testes exercitam o **contrato de linha de comando** (argumentos, stdout, exit code), não as
+  funções internas: é assim que o `check.sh`, o CI e o agente chamam os scripts.
+- A renderização de diagramas é travada em *golden file* (`tests/fixtures/golden/`). Mudou de
+  propósito? Regenere o golden **no mesmo commit** e explique no PR — toda documentação já
+  publicada passa a acusar defasagem.
+- Bug latente que você encontrou mas não vai corrigir agora entra como
+  `@pytest.mark.xfail(strict=True)` com o motivo. Quando alguém corrigir, o pytest acusa `XPASS`
+  e obriga a remover o marcador — a lacuna não some no esquecimento.
 
-Um bug real do renderizador (a condição do primeiro ramo de um `alt` sumindo do diagrama) passou despercebido justamente por não haver esse par. Se a sua contribuição for adicionar testes, ela é bem-vinda sem cerimônia.
+Um bug real do renderizador (a condição do primeiro ramo de um `alt` sumindo do diagrama) passou despercebido justamente por não haver essa rede.
 
 ### Não versione análises
 
@@ -81,7 +94,7 @@ Um bug real do renderizador (a condição do primeiro ramo de um `alt` sumindo d
 
 1. Faça um *fork* do repositório e crie um *branch* a partir da `main`.
 2. Implemente a mudança, mantendo as convenções do código e da documentação ao redor.
-3. Rode `./check.sh` e garanta que passa.
+3. Rode `./test.sh` e `./check.sh` e garanta que passam.
 4. Abra um Pull Request descrevendo **o que muda**, **por quê**, e quais **suposições e trade-offs** estão por trás da escolha. O modelo carregado automaticamente já pede isso.
 
 ### O que esperar

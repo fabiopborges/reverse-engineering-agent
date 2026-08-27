@@ -1,0 +1,84 @@
+{
+  "specVersion": "1.1",
+  "id": "fluxo-rico",
+  "project": { "name": "Golden", "slug": "golden", "languages": ["python"] },
+  "title": "Fluxo com todos os recursos de renderização",
+  "description": "Existe para travar a saída do gerador de diagramas: fragmentos aninhados, todos os tipos de seta, escape de caracteres e notas.",
+  "entrypoint": {
+    "kind": "http",
+    "reference": "POST /pedidos",
+    "source": { "file": "app/views.py", "line": 5, "excerpt": "@route(\"/pedidos\")" }
+  },
+  "actors": [
+    { "id": "usuario", "name": "Usuário", "type": "user" },
+    { "id": "api", "name": "API; de Pedidos #1", "type": "service" },
+    { "id": "banco", "name": "Banco", "type": "database" },
+    { "id": "fila", "name": "Fila de eventos", "type": "queue" },
+    { "id": "worker", "name": "Worker", "type": "service" }
+  ],
+  "messages": [
+    { "from": "usuario", "to": "api", "label": "POST /pedidos", "type": "synchronous", "payload": "itens; cupom",
+      "source": { "file": "app/views.py", "line": 5, "excerpt": "@route(\"/pedidos\")" } },
+    { "from": "api", "to": "api", "label": "valida entrada", "type": "self", "notes": "guard clause",
+      "source": { "file": "app/views.py", "line": 8, "excerpt": "dados = validar(request.body)" } },
+    { "fragment": {
+        "type": "alt",
+        "label": "cupom aplicável?",
+        "branches": [
+          { "condition": "cupom válido",
+            "messages": [
+              { "fragment": {
+                  "type": "loop",
+                  "label": "para cada item",
+                  "branches": [
+                    { "condition": "itens do carrinho",
+                      "messages": [
+                        { "from": "api", "to": "banco", "label": "SELECT preço", "type": "synchronous",
+                          "source": { "file": "app/repo.py", "line": 2, "excerpt": "return db.execute(" } }
+                      ] }
+                  ] } }
+            ] },
+          { "condition": "else",
+            "messages": [
+              { "from": "api", "to": "usuario", "label": "422 cupom inválido", "type": "return",
+                "source": { "file": "app/views.py", "line": 10, "excerpt": "return JsonResponse(" } }
+            ] }
+        ] } },
+    { "fragment": {
+        "type": "try",
+        "label": "transação",
+        "branches": [
+          { "condition": "commit",
+            "messages": [
+              { "from": "api", "to": "banco", "label": "INSERT pedido", "type": "synchronous",
+                "source": { "file": "app/repo.py", "line": 2, "excerpt": "return db.execute(" } }
+            ] },
+          { "condition": "rollback",
+            "messages": [
+              { "from": "api", "to": "usuario", "label": "500", "type": "return",
+                "source": { "file": "app/views.py", "line": 10, "excerpt": "return JsonResponse(" } }
+            ] }
+        ] } },
+    { "fragment": {
+        "type": "par",
+        "label": "efeitos colaterais",
+        "branches": [
+          { "condition": "publica evento",
+            "messages": [
+              { "from": "api", "to": "fila", "label": "pedido.criado", "type": "asynchronous",
+                "source": { "file": "app/views.py", "line": 9, "excerpt": "pedido = salvar(dados)" } }
+            ] },
+          { "condition": "sobe worker",
+            "messages": [
+              { "from": "fila", "to": "worker", "label": "consome", "type": "create",
+                "source": { "file": "app/views.py", "line": 9, "excerpt": "pedido = salvar(dados)" } },
+              { "from": "worker", "to": "worker", "label": "encerra", "type": "destroy",
+                "source": { "file": "app/views.py", "line": 9, "excerpt": "pedido = salvar(dados)" } }
+            ] }
+        ] } },
+    { "fragment": { "type": "opt", "label": "fragmento vazio não vira caixa", "branches": [ { "condition": "nunca", "messages": [] } ] } },
+    { "from": "api", "to": "usuario", "label": "201 Created", "type": "return",
+      "source": { "file": "app/views.py", "line": 10, "excerpt": "return JsonResponse(" } }
+  ],
+  "provenance": { "analyzedAt": "2026-08-26", "method": ["grep-heuristic"], "confidence": "high" }
+}

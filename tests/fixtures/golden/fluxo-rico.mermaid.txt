@@ -1,0 +1,29 @@
+sequenceDiagram
+    autonumber
+    actor usuario as Usuário
+    participant api as API, de Pedidos ＃1
+    participant banco as Banco
+    participant fila as Fila de eventos
+    participant worker as Worker
+    usuario->>api: POST /pedidos (itens, cupom)
+    api->>api: valida entrada
+    Note over api,api: guard clause
+    alt cupom aplicável? — cupom válido
+        loop para cada item — itens do carrinho
+            api->>banco: SELECT preço
+        end
+    else
+        api-->>usuario: 422 cupom inválido
+    end
+    critical transação — commit
+        api->>banco: INSERT pedido
+    option rollback
+        api-->>usuario: 500
+    end
+    par efeitos colaterais — publica evento
+        api-)fila: pedido.criado
+    and sobe worker
+        fila->>worker: consome
+        worker-xworker: encerra
+    end
+    api-->>usuario: 201 Created

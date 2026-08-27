@@ -1,0 +1,25 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -r requirements-dev.txt
+      # As análises (docs/) ficam locais por decisão — o que roda aqui são as
+      # ferramentas e o exemplo de achados versionado no repositório.
+      - run: python -m pytest
+      - name: triagem de binário funciona sem file/readelf/strings
+        run: python .claude/skills/binary-triage/scripts/triage.py "$(command -v python3)" | head -20

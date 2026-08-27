@@ -1,0 +1,31 @@
+@startuml
+autonumber
+skinparam responseMessageBelowArrow true
+actor "Usuário" as usuario
+participant "API; de Pedidos #1" as api
+database "Banco" as banco
+queue "Fila de eventos" as fila
+participant "Worker" as worker
+usuario -> api : POST /pedidos (itens; cupom)
+api -> api : valida entrada
+note right: guard clause
+alt cupom aplicável? — cupom válido
+  loop para cada item — itens do carrinho
+    api -> banco : SELECT preço
+  end
+else
+  api --> usuario : 422 cupom inválido
+end
+group transação — commit
+  api -> banco : INSERT pedido
+else rollback
+  api --> usuario : 500
+end
+par efeitos colaterais — publica evento
+  api ->> fila : pedido.criado
+else sobe worker
+  fila -> worker : consome
+  worker ->x worker : encerra
+end
+api --> usuario : 201 Created
+@enduml
